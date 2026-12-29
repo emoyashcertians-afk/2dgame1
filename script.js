@@ -604,6 +604,50 @@ class Renderer {
     this.drawPlayer(state.player, glow);
     this.drawInteractionPrompt(state.nearbyTarget, state.elapsedTime);
     this.drawFeedbackToast(state.feedback);
+    if (state.phase === GamePhase.PLAYING && state.selectedLevel === 1) {
+      this.drawTutorialBanner(state);
+    }
+  }
+
+  drawTutorialBanner(state) {
+    const ctx = this.ctx;
+    const aligned = state.nodes.filter((n) => n.activated).length;
+    const total = state.nodes.length;
+
+    let step = "Step 1/4";
+    let msg = "Use WASD or Arrow keys to move toward Node I.";
+    if (aligned === total) {
+      step = "Step 4/4";
+      msg = "Sky Portal unlocked! Walk into it, press E, or click it.";
+    } else if (aligned >= 1) {
+      step = "Step 3/4";
+      msg = "Great! Now align the other node to complete the constellations.";
+    } else if (state.nearbyTarget && state.nearbyTarget.kind === "node") {
+      step = "Step 2/4";
+      msg = "Press Q / R (or Left / Right-Click) to rotate the star wheel.";
+    }
+
+    const fullText = `${step}: ${msg}`;
+    ctx.save();
+    ctx.font = "600 12.5px system-ui, -apple-system, sans-serif";
+    const w = Math.min(CONFIG.CANVAS.WIDTH - 40, ctx.measureText(fullText).width + 28);
+    const h = 28;
+    const x = CONFIG.CANVAS.WIDTH / 2 - w / 2;
+    const y = CONFIG.CANVAS.HEIGHT - 38;
+
+    ctx.fillStyle = "rgba(8, 22, 46, 0.86)";
+    ctx.strokeStyle = "rgba(94, 234, 212, 0.65)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#e0f2fe";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(fullText, CONFIG.CANVAS.WIDTH / 2, y + h / 2 + 0.5);
+    ctx.restore();
   }
 
   drawMoonTideEddies(eddies, time) {
