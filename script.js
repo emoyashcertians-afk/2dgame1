@@ -39,6 +39,27 @@ const CONFIG = {
     { x: 104, y: 496, w: 82, h: 44 },   // Left tide-pool stone
     { x: 750, y: 500, w: 96, h: 40 },   // Right tide-pool stone
   ],
+  // Fixed single-screen floating cove platforms
+  PLATFORMS: [
+    { x: 380, y: 448, w: 200, h: 20 },  // Center sanctuary ledge (player spawn)
+    { x: 145, y: 382, w: 155, h: 18 },  // Lower-left stone ledge
+    { x: 660, y: 382, w: 155, h: 18 },  // Lower-right stone ledge
+    { x: 255, y: 298, w: 140, h: 16 },  // Upper-left floating slab
+    { x: 565, y: 298, w: 140, h: 16 },  // Upper-right floating slab
+  ],
+  // Planisphere nodes positioned clearly above the platforms
+  PLANISPHERE_NODES: [
+    { id: 1, x: 222, y: 344, radius: 14, label: "I" },
+    { id: 2, x: 325, y: 260, radius: 14, label: "II" },
+    { id: 3, x: 635, y: 260, radius: 14, label: "III" },
+    { id: 4, x: 738, y: 344, radius: 14, label: "IV" },
+  ],
+  // Sky portal centered high above the cove
+  SKY_PORTAL: {
+    x: 480,
+    y: 132,
+    radius: 44,
+  },
   LEVELS: [
     { id: 1, name: "Dawn Lagoon", difficulty: "Easy", desc: "Calm tides and gentle currents." },
     { id: 2, name: "Starlit Reef", difficulty: "Normal", desc: "Bright shoals beneath twin moons." },
@@ -73,7 +94,7 @@ function createInitialState() {
     settings: { ...CONFIG.DEFAULT_SETTINGS },
     player: {
       x: (CONFIG.CANVAS.WIDTH - CONFIG.PLAYER.WIDTH) / 2,
-      y: CONFIG.CANVAS.HEIGHT * 0.64,
+      y: 448 - CONFIG.PLAYER.HEIGHT,
       width: CONFIG.PLAYER.WIDTH,
       height: CONFIG.PLAYER.HEIGHT,
       speed: CONFIG.PLAYER.SPEED,
@@ -85,6 +106,9 @@ function createInitialState() {
       trail: [],
     },
     obstacles: CONFIG.OBSTACLES.map((o) => ({ ...o })),
+    platforms: CONFIG.PLATFORMS.map((p) => ({ ...p })),
+    nodes: CONFIG.PLANISPHERE_NODES.map((n) => ({ ...n, activated: false })),
+    portal: { ...CONFIG.SKY_PORTAL, open: false },
     entities: [],
   };
 }
@@ -503,12 +527,131 @@ class Renderer {
       return;
     }
 
-    this.drawPlayer(state.player, state.settings?.glowEffects ?? true);
+    const glow = state.settings?.glowEffects ?? true;
+    this.drawSkyPortal(state.portal, state.elapsedTime, glow);
+    this.drawPlatforms(state.platforms);
+    this.drawPlanisphereNodes(state.nodes, state.elapsedTime, glow);
+    this.drawPlayer(state.player, glow);
 
     if (state.phase === GamePhase.PAUSED) {
       this.drawOverlay("PAUSED", "Press P or Esc to resume");
     } else if (state.phase === GamePhase.GAME_OVER) {
       this.drawOverlay("GAME OVER", `Final Score: ${state.score} — Press Enter to restart`);
+    }
+  }
+
+  drawSkyPortal(portal, time, glowEnabled = true) {
+    if (!portal) return;
+    const ctx = this.ctx;
+    const { x, y, radius, open } = portal;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 2.2);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    if (glowEnabled) {
+      const aura = ctx.createRadialGradient(0, 0, radius * 0.25, 0, 0, radius * 2.1);
+      if (open) {
+        aura.addColorStop(0, "rgba(186, 230, 253, 0.7)");
+        aura.addColorStop(0.45, "rgba(56, 189, 248, 0.35)");
+        aura.addColorStop(1, "rgba(14, 116, 144, 0)");
+      } else {
+        aura.addColorStop(0, `rgba(125, 211, 252, ${0.22 + pulse * 0.1})`);
+        aura.addColorStop(0.55, "rgba(56, 189, 248, 0.08)");
+        aura.addColorStop(1, "rgba(14, 116, 144, 0)");
+      }
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Inner swirling vortex
+    ctx.fillStyle = open ? "rgba(56, 189, 248, 0.45)" : "rgba(15, 35, 66, 0.55)";
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer celestial ring
+    ctx.rotate(time * (open ? 0.9 : 0.25));
+    ctx.strokeStyle = open ? "#bae6fd" : "rgba(125, 211, 252, 0.65)";
+    ctx.lineWidth = open ? 3.5 : 2.5;
+    ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.restore();
+  }
+
+  drawPlatforms(platforms) {
+    if (!platforms) return;
+    const ctx = this.ctx;
+
+    for (const p of platforms) {
+      // Soft under-shadow
+      ctx.fillStyle = "rgba(2, 6, 23, 0.4)";
+      ctx.beginPath();
+      ctx.roundRect(p.x + 4, p.y + 6, p.w, p.h, 8);
+      ctx.fill();
+
+      // Main mossy stone slab
+      const grad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+      grad.addColorStop(0, "#1e3a5f");
+      grad.addColorStop(1, "#0f1e33");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, p.h, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing moss / tide-line highlight on top edge
+      ctx.fillStyle = "rgba(94, 234, 212, 0.55)";
+      ctx.fillRect(p.x + 10, p.y + 1, p.w - 20, 2.5);
+    }
+  }
+
+  drawPlanisphereNodes(nodes, time, glowEnabled = true) {
+    if (!nodes) return;
+    const ctx = this.ctx;
+
+    for (const n of nodes) {
+      const bob = Math.sin(time * 2.4 + n.id * 1.3) * 4;
+      const ny = n.y + bob;
+      const active = n.activated;
+
+      if (glowEnabled) {
+        const g = ctx.createRadialGradient(n.x, ny, 2, n.x, ny, n.radius * 2.3);
+        g.addColorStop(0, active ? "rgba(253, 224, 71, 0.7)" : "rgba(103, 232, 249, 0.55)");
+        g.addColorStop(1, "rgba(14, 116, 144, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(n.x, ny, n.radius * 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Outer orbit ring
+      ctx.strokeStyle = active ? "#fde047" : "#7dd3fc";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(n.x, ny, n.radius + 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Core orb
+      ctx.fillStyle = active ? "#fef08a" : "#e0f2fe";
+      ctx.beginPath();
+      ctx.arc(n.x, ny, n.radius - 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Roman numeral label
+      ctx.fillStyle = "#082f49";
+      ctx.font = "700 10px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(n.label, n.x, ny + 0.5);
     }
   }
 
