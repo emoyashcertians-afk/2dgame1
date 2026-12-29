@@ -31,6 +31,9 @@ const CONFIG = {
     FRICTION: 12,
     HIGH_FRICTION: 28,
     HIGH_FRICTION_SPEED_MULT: 0.78,
+    ZERO_ACCEL: 5.5,
+    ZERO_FRICTION: 0.45,
+    ZERO_SPEED_MULT: 1.18,
   },
   // Solid rock/stone hitboxes matching the sheltered cove foreground
   OBSTACLES: [
@@ -155,6 +158,7 @@ function createInitialState() {
     fps: 0,
     frameCount: 0,
     settings: { ...CONFIG.DEFAULT_SETTINGS },
+    frictionMode: "normal", // "normal" | "high" | "zero"
     progress: createInitialProgress(),
     player: {
       x: (CONFIG.CANVAS.WIDTH - CONFIG.PLAYER.WIDTH) / 2,
@@ -202,6 +206,7 @@ function resetState(state) {
   state.settings = prevSettings;
   state.progress = prevProgress; // Preserve progress across all transitions
   state.timeRemaining = levelConfig.timeLimit;
+  state.frictionMode = prevLevel === 1 ? "normal" : prevLevel === 2 ? "high" : "zero";
   state.eddies = CONFIG.MOON_TIDE_EDDIES.map((e) => ({ ...e, active: prevLevel > 1 }));
 
   if (prevLevel >= 2) {
@@ -655,28 +660,33 @@ class Renderer {
 
   drawFrictionBadge(state) {
     const ctx = this.ctx;
-    const high = state.selectedLevel >= 2;
-    const label = high ? "HIGH FRICTION" : "NORMAL GRIP";
+    const mode = state.frictionMode ?? "normal";
+    const styles = {
+      normal: { label: "NORMAL GRIP [F]", bg: "rgba(8, 47, 73, 0.78)", border: "#38bdf8", text: "#bae6fd" },
+      high: { label: "HIGH FRICTION [F]", bg: "rgba(120, 53, 15, 0.82)", border: "#fbbf24", text: "#fef3c7" },
+      zero: { label: "ZERO FRICTION [F]", bg: "rgba(14, 116, 144, 0.85)", border: "#67e8f9", text: "#ecfeff" },
+    };
+    const st = styles[mode] ?? styles.normal;
 
     ctx.save();
     ctx.font = "700 10.5px system-ui, sans-serif";
-    const w = ctx.measureText(label).width + 20;
+    const w = ctx.measureText(st.label).width + 20;
     const h = 22;
     const x = CONFIG.CANVAS.WIDTH - w - 16;
     const y = 16;
 
-    ctx.fillStyle = high ? "rgba(120, 53, 15, 0.82)" : "rgba(8, 47, 73, 0.78)";
-    ctx.strokeStyle = high ? "#fbbf24" : "#38bdf8";
+    ctx.fillStyle = st.bg;
+    ctx.strokeStyle = st.border;
     ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, 8);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = high ? "#fef3c7" : "#bae6fd";
+    ctx.fillStyle = st.text;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
+    ctx.fillText(st.label, x + w / 2, y + h / 2 + 0.5);
     ctx.restore();
   }
 
@@ -1708,6 +1718,20 @@ class Game {
       return;
     }
 
+    if (code === "KeyF" && this.state.phase === GamePhase.PLAYING) {
+      const order = ["normal", "high", "zero"];
+      const next = order[(order.indexOf(this.state.frictionMode) + 1) % order.length];
+      this.state.frictionMode = next;
+      const msg =
+        next === "zero"
+          ? "Zero-Friction Mode: Sliding!"
+          : next === "high"
+            ? "High-Friction Mode"
+            : "Normal Grip";
+      this.showFeedback(msg, "success", 1.2);
+      return;
+    }
+
     if (code === "KeyP" || code === "Escape") {
       if (this.state.phase === GamePhase.PLAYING) {
         this.transitionTo(GamePhase.PAUSED);
@@ -1938,14 +1962,23 @@ class Game {
       dy *= inv;
     }
 
-    const highFriction = this.state.selectedLevel >= 2;
-    const maxSpeed = highFriction
-      ? player.speed * CONFIG.PLAYER.HIGH_FRICTION_SPEED_MULT
-      : player.speed;
+    const mode = this.state.frictionMode ?? "normal";
+    let maxSpeed = player.speed;
+    let accelRate = CONFIG.PLAYER.ACCEL;
+    let frictionRate = CONFIG.PLAYER.FRICTION;
+
+    if (mode === "high") {
+      maxSpeed = player.speed * CONFIG.PLAYER.HIGH_FRICTION_SPEED_MULT;
+      frictionRate = CONFIG.PLAYER.HIGH_FRICTION;
+    } else if (mode === "zero") {
+      maxSpeed = player.speed * CONFIG.PLAYER.ZERO_SPEED_MULT;
+      accelRate = CONFIG.PLAYER.ZERO_ACCEL;
+      frictionRate = CONFIG.PLAYER.ZERO_FRICTION;
+    }
+
     const targetVx = dx * maxSpeed;
     const targetVy = dy * maxSpeed;
-    const frictionRate = highFriction ? CONFIG.PLAYER.HIGH_FRICTION : CONFIG.PLAYER.FRICTION;
-    const blend = dx !== 0 || dy !== 0 ? CONFIG.PLAYER.ACCEL : frictionRate;
+    const blend = dx !== 0 || dy !== 0 ? accelRate : frictionRate;
     const alpha = 1 - Math.exp(-blend * dt);
 
     player.vx += (targetVx - player.vx) * alpha;
