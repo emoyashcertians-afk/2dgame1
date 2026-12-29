@@ -118,8 +118,8 @@ const CONFIG = {
   ],
   LEVELS: [
     { id: 1, name: "Sheltered Cove", difficulty: "Beginner", desc: "A safe, single-screen cove. Align two planisphere nodes; no timer or tide hazards.", timeLimit: null },
-    { id: 2, name: "Starlit Reef", difficulty: "Normal", desc: "Bright shoals beneath twin moons.", timeLimit: 50 },
-    { id: 3, name: "Tempest Reach", difficulty: "Hard", desc: "Deep swells and shifting winds.", timeLimit: 42 },
+    { id: 2, name: "Starlit Reef", difficulty: "Normal", desc: "Sequential 3-node puzzle with receding eddies & friction switching.", timeLimit: 60 },
+    { id: 3, name: "Tempest Reach", difficulty: "Hard", desc: "Zero-friction mastery across surging tides.", timeLimit: 55 },
   ],
   DEFAULT_SETTINGS: {
     soundEffects: true,
@@ -172,6 +172,8 @@ function createInitialState() {
       facing: 1,
       animTime: 0,
       isMoving: false,
+      dashTimer: 0,
+      dashCooldown: 0,
       trail: [],
     },
     obstacles: CONFIG.OBSTACLES.map((o) => ({ ...o })),
@@ -1811,6 +1813,13 @@ class Game {
       return;
     }
 
+    if (code === "ShiftLeft" || code === "ShiftRight") {
+      if (this.state.phase === GamePhase.PLAYING) {
+        this.triggerDash();
+      }
+      return;
+    }
+
     if (code === "KeyP" || code === "Escape") {
       if (this.state.phase === GamePhase.PLAYING) {
         this.transitionTo(GamePhase.PAUSED);
@@ -2061,8 +2070,32 @@ class Game {
     this.state.nearbyTarget = nearest;
   }
 
+  triggerDash() {
+    const p = this.state.player;
+    if (p.dashCooldown > 0) return;
+
+    let dx = 0;
+    let dy = 0;
+    if (this.input.isDown("ArrowLeft") || this.input.isDown("KeyA")) dx -= 1;
+    if (this.input.isDown("ArrowRight") || this.input.isDown("KeyD")) dx += 1;
+    if (this.input.isDown("ArrowUp") || this.input.isDown("KeyW")) dy -= 1;
+    if (this.input.isDown("ArrowDown") || this.input.isDown("KeyS")) dy += 1;
+
+    if (dx === 0 && dy === 0) dx = p.facing;
+    const len = Math.hypot(dx, dy) || 1;
+    const dashSpeed = 540;
+    p.vx = (dx / len) * dashSpeed;
+    p.vy = (dy / len) * dashSpeed;
+    p.dashTimer = 0.16;
+    p.dashCooldown = 1.4;
+    this.spawnRipple(p.x + p.width / 2, p.y + p.height / 2, "103, 232, 249");
+  }
+
   updatePlayer(dt) {
     const player = this.state.player;
+    if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - dt);
+    if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+
     let dx = 0;
     let dy = 0;
 
@@ -2077,27 +2110,29 @@ class Game {
       dy *= inv;
     }
 
-    const mode = this.state.frictionMode ?? "normal";
-    let maxSpeed = player.speed;
-    let accelRate = CONFIG.PLAYER.ACCEL;
-    let frictionRate = CONFIG.PLAYER.FRICTION;
+    if (player.dashTimer <= 0) {
+      const mode = this.state.frictionMode ?? "normal";
+      let maxSpeed = player.speed;
+      let accelRate = CONFIG.PLAYER.ACCEL;
+      let frictionRate = CONFIG.PLAYER.FRICTION;
 
-    if (mode === "high") {
-      maxSpeed = player.speed * CONFIG.PLAYER.HIGH_FRICTION_SPEED_MULT;
-      frictionRate = CONFIG.PLAYER.HIGH_FRICTION;
-    } else if (mode === "zero") {
-      maxSpeed = player.speed * CONFIG.PLAYER.ZERO_SPEED_MULT;
-      accelRate = CONFIG.PLAYER.ZERO_ACCEL;
-      frictionRate = CONFIG.PLAYER.ZERO_FRICTION;
+      if (mode === "high") {
+        maxSpeed = player.speed * CONFIG.PLAYER.HIGH_FRICTION_SPEED_MULT;
+        frictionRate = CONFIG.PLAYER.HIGH_FRICTION;
+      } else if (mode === "zero") {
+        maxSpeed = player.speed * CONFIG.PLAYER.ZERO_SPEED_MULT;
+        accelRate = CONFIG.PLAYER.ZERO_ACCEL;
+        frictionRate = CONFIG.PLAYER.ZERO_FRICTION;
+      }
+
+      const targetVx = dx * maxSpeed;
+      const targetVy = dy * maxSpeed;
+      const blend = dx !== 0 || dy !== 0 ? accelRate : frictionRate;
+      const alpha = 1 - Math.exp(-blend * dt);
+
+      player.vx += (targetVx - player.vx) * alpha;
+      player.vy += (targetVy - player.vy) * alpha;
     }
-
-    const targetVx = dx * maxSpeed;
-    const targetVy = dy * maxSpeed;
-    const blend = dx !== 0 || dy !== 0 ? accelRate : frictionRate;
-    const alpha = 1 - Math.exp(-blend * dt);
-
-    player.vx += (targetVx - player.vx) * alpha;
-    player.vy += (targetVy - player.vy) * alpha;
 
     if (Math.abs(player.vx) < 1) player.vx = 0;
     if (Math.abs(player.vy) < 1) player.vy = 0;
