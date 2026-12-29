@@ -29,6 +29,8 @@ const CONFIG = {
     SPEED: 260,
     ACCEL: 14,
     FRICTION: 12,
+    HIGH_FRICTION: 28,
+    HIGH_FRICTION_SPEED_MULT: 0.78,
   },
   // Solid rock/stone hitboxes matching the sheltered cove foreground
   OBSTACLES: [
@@ -643,9 +645,39 @@ class Renderer {
     this.drawPlayer(state.player, glow);
     this.drawInteractionPrompt(state.nearbyTarget, state.elapsedTime);
     this.drawFeedbackToast(state.feedback);
-    if (state.phase === GamePhase.PLAYING && state.selectedLevel === 1) {
-      this.drawTutorialBanner(state);
+    if (state.phase === GamePhase.PLAYING) {
+      this.drawFrictionBadge(state);
+      if (state.selectedLevel === 1) {
+        this.drawTutorialBanner(state);
+      }
     }
+  }
+
+  drawFrictionBadge(state) {
+    const ctx = this.ctx;
+    const high = state.selectedLevel >= 2;
+    const label = high ? "HIGH FRICTION" : "NORMAL GRIP";
+
+    ctx.save();
+    ctx.font = "700 10.5px system-ui, sans-serif";
+    const w = ctx.measureText(label).width + 20;
+    const h = 22;
+    const x = CONFIG.CANVAS.WIDTH - w - 16;
+    const y = 16;
+
+    ctx.fillStyle = high ? "rgba(120, 53, 15, 0.82)" : "rgba(8, 47, 73, 0.78)";
+    ctx.strokeStyle = high ? "#fbbf24" : "#38bdf8";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = high ? "#fef3c7" : "#bae6fd";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
+    ctx.restore();
   }
 
   drawTutorialBanner(state) {
@@ -1906,9 +1938,14 @@ class Game {
       dy *= inv;
     }
 
-    const targetVx = dx * player.speed;
-    const targetVy = dy * player.speed;
-    const blend = dx !== 0 || dy !== 0 ? CONFIG.PLAYER.ACCEL : CONFIG.PLAYER.FRICTION;
+    const highFriction = this.state.selectedLevel >= 2;
+    const maxSpeed = highFriction
+      ? player.speed * CONFIG.PLAYER.HIGH_FRICTION_SPEED_MULT
+      : player.speed;
+    const targetVx = dx * maxSpeed;
+    const targetVy = dy * maxSpeed;
+    const frictionRate = highFriction ? CONFIG.PLAYER.HIGH_FRICTION : CONFIG.PLAYER.FRICTION;
+    const blend = dx !== 0 || dy !== 0 ? CONFIG.PLAYER.ACCEL : frictionRate;
     const alpha = 1 - Math.exp(-blend * dt);
 
     player.vx += (targetVx - player.vx) * alpha;
