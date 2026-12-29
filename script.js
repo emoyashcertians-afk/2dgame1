@@ -87,7 +87,7 @@ const CONFIG = {
     { x: 605, y: 405, radius: 34 },
   ],
   LEVELS: [
-    { id: 1, name: "Sheltered Cove", difficulty: "Beginner", desc: "A safe, single-screen cove. Align two planisphere nodes; no tide hazards.", timeLimit: 120 },
+    { id: 1, name: "Sheltered Cove", difficulty: "Beginner", desc: "A safe, single-screen cove. Align two planisphere nodes; no timer or tide hazards.", timeLimit: null },
     { id: 2, name: "Starlit Reef", difficulty: "Normal", desc: "Bright shoals beneath twin moons.", timeLimit: 50 },
     { id: 3, name: "Tempest Reach", difficulty: "Hard", desc: "Deep swells and shifting winds.", timeLimit: 42 },
   ],
@@ -1672,13 +1672,15 @@ class Game {
     }
 
     this.state.elapsedTime += dt;
-    this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
+    if (this.state.timeRemaining !== null) {
+      this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
+    }
     this.updatePlayer(dt);
     this.updateEffects(dt);
     this.checkObjectives();
     this.updateHud();
 
-    if (this.state.timeRemaining <= 0) {
+    if (this.state.timeRemaining !== null && this.state.timeRemaining <= 0) {
       this.transitionTo(GamePhase.FAILURE);
     }
   }
@@ -1923,7 +1925,10 @@ class Game {
         this.hud.objective.textContent = `Align Node ${names} (${remaining.length} left)`;
       }
     }
-    if (this.hud.time) this.hud.time.textContent = String(Math.ceil(this.state.timeRemaining));
+    if (this.hud.time) {
+      this.hud.time.textContent =
+        this.state.timeRemaining === null ? "∞" : String(Math.ceil(this.state.timeRemaining));
+    }
     if (this.hud.score) this.hud.score.textContent = String(this.state.score);
     if (this.hud.state) this.hud.state.textContent = this.state.phase;
     if (this.hud.fps) this.hud.fps.textContent = String(this.state.fps);
