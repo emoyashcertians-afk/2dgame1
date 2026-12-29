@@ -47,10 +47,24 @@ const CONFIG = {
     { x: 255, y: 298, w: 140, h: 16 },  // Upper-left floating slab
     { x: 565, y: 298, w: 140, h: 16 },  // Upper-right floating slab
   ],
-  // Two interconnected tidepool-eddy planisphere nodes
+  // Two interconnected tidepool-eddy planisphere nodes (Level 1 default)
   PLANISPHERE_NODES: [
     { id: 1, x: 245, y: 342, radius: 28, label: "I", symbol: "star" },
     { id: 2, x: 715, y: 342, radius: 28, label: "II", symbol: "moon" },
+  ],
+  // Level 2 advanced 3-node layout with interconnected stations & pathways
+  LEVEL2_NODES: [
+    { id: 1, x: 210, y: 365, radius: 26, label: "I", symbol: "star" },
+    { id: 2, x: 480, y: 268, radius: 26, label: "II", symbol: "constellation" },
+    { id: 3, x: 750, y: 365, radius: 26, label: "III", symbol: "moon" },
+  ],
+  LEVEL2_PLATFORMS: [
+    { x: 390, y: 458, w: 180, h: 18 },  // Center spawn sanctuary
+    { x: 120, y: 405, w: 175, h: 18 },  // West tide ledge (Node I)
+    { x: 665, y: 405, w: 175, h: 18 },  // East tide ledge (Node III)
+    { x: 270, y: 348, w: 110, h: 16 },  // West stepping stone
+    { x: 580, y: 348, w: 110, h: 16 },  // East stepping stone
+    { x: 400, y: 306, w: 160, h: 16 },  // Central upper dais (Node II)
   ],
   // Unique constellation star patterns tied to each planisphere node
   CONSTELLATIONS: {
@@ -73,6 +87,16 @@ const CONFIG = {
         { x: 725, y: 194 },
       ],
       edges: [[0, 1], [1, 2], [2, 3], [3, 1]],
+    },
+    3: {
+      name: "Reef-Beacon",
+      stars: [
+        { x: 430, y: 82 },
+        { x: 480, y: 52 },
+        { x: 530, y: 82 },
+        { x: 480, y: 108 },
+      ],
+      edges: [[0, 1], [1, 2], [2, 3], [3, 0]],
     },
   },
   // Sky portal centered high above the cove
@@ -177,6 +201,21 @@ function resetState(state) {
   state.progress = prevProgress; // Preserve progress across all transitions
   state.timeRemaining = levelConfig.timeLimit;
   state.eddies = CONFIG.MOON_TIDE_EDDIES.map((e) => ({ ...e, active: prevLevel > 1 }));
+
+  if (prevLevel >= 2) {
+    state.platforms = CONFIG.LEVEL2_PLATFORMS.map((p) => ({ ...p }));
+    state.nodes = CONFIG.LEVEL2_NODES.map((n, idx) => {
+      const startAngle = idx % 2 === 0 ? Math.PI / 2 : -Math.PI / 2;
+      return {
+        ...n,
+        angle: startAngle,
+        targetAngle: startAngle,
+        goalAngle: 0,
+        activated: false,
+      };
+    });
+  }
+
   state.phase = GamePhase.PLAYING;
   return state;
 }
