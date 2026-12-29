@@ -111,7 +111,7 @@ const GamePhase = Object.freeze({
 
 function createInitialProgress() {
   return {
-    unlockedLevels: new Set([1, 2]), // Both playable levels accessible right away
+    unlockedLevels: new Set([1]), // Level 2+ unlock upon completing previous level
     completedLevels: new Set(),
     bestScores: {},
   };
@@ -1510,21 +1510,27 @@ class Game {
     for (const lvl of CONFIG.LEVELS) {
       const card = document.createElement("button");
       card.type = "button";
+      const unlocked = this.state.progress.unlockedLevels.has(lvl.id);
       const completed = this.state.progress.completedLevels.has(lvl.id);
       const best = this.state.progress.bestScores[lvl.id];
       card.className = "level-card";
+      card.disabled = !unlocked;
       card.classList.toggle("is-selected", lvl.id === this.state.selectedLevel);
       card.classList.toggle("is-complete", completed);
+      card.style.opacity = unlocked ? "1" : "0.48";
+      card.style.cursor = unlocked ? "pointer" : "not-allowed";
       card.innerHTML = `
-        <span class="level-diff">Level ${lvl.id} &middot; ${lvl.difficulty}${completed ? " &middot; Cleared" : ""}</span>
+        <span class="level-diff">Level ${lvl.id} &middot; ${lvl.difficulty}${completed ? " &middot; Cleared" : unlocked ? "" : " &middot; Locked"}</span>
         <span class="level-name">${lvl.name}</span>
-        <span class="level-desc">${best ? `Best: ${best}` : lvl.desc}</span>
+        <span class="level-desc">${!unlocked ? `Complete Level ${lvl.id - 1} to unlock.` : best ? `Best: ${best}` : lvl.desc}</span>
       `;
-      card.addEventListener("click", () => {
-        this.state.selectedLevel = lvl.id;
-        this._renderLevelCards();
-        this.updateHud();
-      });
+      if (unlocked) {
+        card.addEventListener("click", () => {
+          this.state.selectedLevel = lvl.id;
+          this._renderLevelCards();
+          this.updateHud();
+        });
+      }
       container.appendChild(card);
     }
   }
@@ -1789,11 +1795,13 @@ class Game {
     }
     const summary = document.getElementById("victory-summary");
     if (summary) {
-      summary.textContent = `Level ${lvl} cleared! Score: ${this.state.score} · Best: ${this.state.progress.bestScores[lvl]}`;
+      const unlockMsg = lvl < CONFIG.LEVELS.length ? ` Level ${lvl + 1} unlocked!` : "";
+      summary.textContent = `Level ${lvl} completed!${unlockMsg} Score: ${this.state.score} · Best: ${this.state.progress.bestScores[lvl]}`;
     }
     const nextBtn = document.getElementById("btn-next-level");
     if (nextBtn) {
       nextBtn.style.display = lvl < CONFIG.LEVELS.length ? "" : "none";
+      nextBtn.textContent = `Continue to Level ${lvl + 1}`;
     }
     this.transitionTo(GamePhase.VICTORY);
   }
