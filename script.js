@@ -81,6 +81,11 @@ const CONFIG = {
     y: 132,
     radius: 44,
   },
+  // Receding moon-tide eddy hazards (inactive on beginner-friendly Level 1)
+  MOON_TIDE_EDDIES: [
+    { x: 355, y: 405, radius: 34 },
+    { x: 605, y: 405, radius: 34 },
+  ],
   LEVELS: [
     { id: 1, name: "Sheltered Cove", difficulty: "Beginner", desc: "A safe, single-screen cove. Align two planisphere nodes; no tide hazards.", timeLimit: 120 },
     { id: 2, name: "Starlit Reef", difficulty: "Normal", desc: "Bright shoals beneath twin moons.", timeLimit: 50 },
@@ -151,6 +156,7 @@ function createInitialState() {
       };
     }),
     portal: { ...CONFIG.SKY_PORTAL, open: false, openProgress: 0, particles: [] },
+    eddies: CONFIG.MOON_TIDE_EDDIES.map((e) => ({ ...e, active: defaultLevel.id > 1 })),
     entities: [],
     effects: [],
     feedback: null, // { text, kind: "success" | "error", timer }
@@ -170,6 +176,7 @@ function resetState(state) {
   state.settings = prevSettings;
   state.progress = prevProgress; // Preserve progress across all transitions
   state.timeRemaining = levelConfig.timeLimit;
+  state.eddies = CONFIG.MOON_TIDE_EDDIES.map((e) => ({ ...e, active: prevLevel > 1 }));
   state.phase = GamePhase.PLAYING;
   return state;
 }
@@ -590,12 +597,40 @@ class Renderer {
     const glow = state.settings?.glowEffects ?? true;
     this.drawConstellations(state.nodes, state.portal, state.elapsedTime, glow);
     this.drawSkyPortal(state.portal, state.elapsedTime, glow, state.mouse?.hoveredTarget);
+    this.drawMoonTideEddies(state.eddies, state.elapsedTime);
     this.drawPlatforms(state.platforms);
     this.drawPlanisphereNodes(state.nodes, state.elapsedTime, glow, state.mouse?.hoveredTarget);
     this.drawEffects(state.effects);
     this.drawPlayer(state.player, glow);
     this.drawInteractionPrompt(state.nearbyTarget, state.elapsedTime);
     this.drawFeedbackToast(state.feedback);
+  }
+
+  drawMoonTideEddies(eddies, time) {
+    if (!eddies || eddies.length === 0) return;
+    const ctx = this.ctx;
+    for (const e of eddies) {
+      ctx.save();
+      ctx.translate(e.x, e.y);
+      if (e.active) {
+        // Active swirling moon-tide hazard (Level 2+)
+        ctx.strokeStyle = "rgba(244, 63, 94, 0.6)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, e.radius, e.radius * 0.42, 0, time * 2, time * 2 + Math.PI * 1.5);
+        ctx.stroke();
+      } else {
+        // Dormant / inactive calm tide-pool ring (Level 1)
+        ctx.strokeStyle = "rgba(125, 211, 252, 0.16)";
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, e.radius, e.radius * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
   }
 
   drawFeedbackToast(feedback) {
