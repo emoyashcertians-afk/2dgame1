@@ -1794,6 +1794,17 @@ class Game {
   interactWithTarget(target, direction = 1) {
     if (target.kind === "node" && target.node) {
       const node = target.node;
+
+      // On Level 2+, enforce sequential node activation (I -> II -> III)
+      if (this.state.selectedLevel >= 2 && !node.activated) {
+        const nextRequired = this.state.nodes.find((n) => !n.activated);
+        if (nextRequired && nextRequired.id !== node.id) {
+          this.spawnRipple(node.x, node.y, "248, 113, 113");
+          this.showFeedback(`Complete Node ${nextRequired.label} first!`, "error", 1.5);
+          return;
+        }
+      }
+
       const wasAligned = node.activated;
       node.targetAngle += direction * (Math.PI / 2);
 
@@ -1818,7 +1829,7 @@ class Game {
         this._triggerVictory();
       } else {
         this.spawnRipple(this.state.portal.x, this.state.portal.y, "248, 113, 113");
-        this.showFeedback("Portal Locked — Align Both Nodes First", "error", 1.8);
+        this.showFeedback("Portal Locked — Align All Nodes First", "error", 1.8);
       }
     }
   }
