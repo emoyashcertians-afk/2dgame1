@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hylcyon Plainsphere</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="game-shell">
+    <header class="game-header">
+      <h1 class="game-title">Hylcyon Plainsphere</h1>
+      <div class="hud" aria-live="polite">
+        <span class="hud-item">Level: <strong id="hud-level">1</strong></span>
+        <span class="hud-item">Score: <strong id="hud-score">0</strong></span>
+        <span class="hud-item">State: <strong id="hud-state">MENU</strong></span>
+        <span class="hud-item" id="hud-fps-wrap">FPS: <strong id="hud-fps">0</strong></span>
+      </div>
+    </header>
+
+    <div class="canvas-wrapper">
+      <canvas id="game-canvas" width="960" height="540">
+        Your browser does not support the HTML5 Canvas element.
+      </canvas>
+
+      <section id="menu-overlay" class="menu-overlay is-visible" aria-label="Main Menu">
+        <!-- Main Screen -->
+        <div class="menu-panel is-active" data-screen="main">
+          <p class="menu-eyebrow">A Voyage Across Starlit Tides</p>
+          <h2 class="menu-hero-title">Hylcyon Plainsphere</h2>
+          <div class="menu-actions">
+            <button type="button" class="menu-btn menu-btn-primary" data-action="play">Play</button>
+            <button type="button" class="menu-btn" data-nav="levels">Level Selection</button>
+            <button type="button" class="menu-btn" data-nav="instructions">Instructions</button>
+            <button type="button" class="menu-btn" data-nav="settings">Settings</button>
+          </div>
+        </div>
+
+        <!-- Level Selection Screen -->
+        <div class="menu-panel" data-screen="levels" aria-hidden="true">
+          <h2 class="panel-title">Level Selection</h2>
+          <div id="level-list" class="level-grid"></div>
+          <div class="panel-footer">
+            <button type="button" class="menu-btn menu-btn-primary" data-action="play">Launch Selected</button>
+            <button type="button" class="menu-btn menu-btn-ghost" data-nav="main">Back</button>
+          </div>
+        </div>
+
+        <!-- Instructions Screen -->
+        <div class="menu-panel" data-screen="instructions" aria-hidden="true">
+          <h2 class="panel-title">Instructions</h2>
+          <ul class="instructions-list">
+            <li><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or <kbd>Arrows</kbd> — Navigate across the plainsphere</li>
+            <li><kbd>Enter</kbd> — Start or restart from the menu / game over screen</li>
+            <li><kbd>P</kbd> or <kbd>Esc</kbd> — Pause and resume gameplay</li>
+          </ul>
+          <div class="panel-footer">
+            <button type="button" class="menu-btn menu-btn-ghost" data-nav="main">Back</button>
+          </div>
+        </div>
+
+        <!-- Settings Screen -->
+        <div class="menu-panel" data-screen="settings" aria-hidden="true">
+          <h2 class="panel-title">Settings</h2>
+          <div class="settings-list">
+            <label class="setting-row">
+              <span>Sound Effects</span>
+              <input type="checkbox" id="setting-sfx" checked />
+            </label>
+            <label class="setting-row">
+              <span>Glowing Stars &amp; Moon Halo</span>
+              <input type="checkbox" id="setting-glow" checked />
+            </label>
+            <label class="setting-row">
+              <span>Show FPS Counter</span>
+              <input type="checkbox" id="setting-fps" checked />
+            </label>
+          </div>
+          <div class="panel-footer">
+            <button type="button" class="menu-btn menu-btn-ghost" data-nav="main">Back</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="game-footer">
+      <p>
+        Controls: <kbd>Enter</kbd> Start / Restart &middot;
+        <kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot;
+        <kbd>P</kbd> / <kbd>Esc</kbd> Pause
+      </p>
+    </footer>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
