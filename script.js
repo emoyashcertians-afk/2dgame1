@@ -1815,9 +1815,21 @@ class Game {
 
   updateHud() {
     if (this.hud.level) this.hud.level.textContent = String(this.state.selectedLevel);
+    const done = this.state.nodes.filter((n) => n.activated).length;
+    const total = this.state.nodes.length;
     if (this.hud.nodes) {
-      const done = this.state.nodes.filter((n) => n.activated).length;
-      this.hud.nodes.textContent = `${done}/${this.state.nodes.length}`;
+      this.hud.nodes.textContent = `${done}/${total}`;
+    }
+    if (this.hud.objective) {
+      const remaining = this.state.nodes.filter((n) => !n.activated);
+      if (this.state.phase === GamePhase.VICTORY) {
+        this.hud.objective.textContent = "Level complete!";
+      } else if (remaining.length === 0) {
+        this.hud.objective.textContent = "Enter the Sky Portal!";
+      } else {
+        const names = remaining.map((n) => n.label).join(" & ");
+        this.hud.objective.textContent = `Align Node ${names} (${remaining.length} left)`;
+      }
     }
     if (this.hud.time) this.hud.time.textContent = String(Math.ceil(this.state.timeRemaining));
     if (this.hud.score) this.hud.score.textContent = String(this.state.score);
@@ -1841,6 +1853,7 @@ function bootstrap() {
   const hud = {
     level: document.getElementById("hud-level"),
     nodes: document.getElementById("hud-nodes"),
+    objective: document.getElementById("hud-objective"),
     time: document.getElementById("hud-time"),
     score: document.getElementById("hud-score"),
     state: document.getElementById("hud-state"),
