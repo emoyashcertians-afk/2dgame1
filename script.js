@@ -328,6 +328,66 @@ class InputManager {
 }
 
 // ---------------------------------------------------------------------------
+// 3.5 Sound Effects (Web Audio API — zero external assets)
+// ---------------------------------------------------------------------------
+class SoundFX {
+  constructor() {
+    this.ctx = null;
+  }
+
+  _ensureContext() {
+    if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  _tone(freq, duration = 0.12, type = "sine", gainPeak = 0.08, delay = 0) {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  play(name, enabled = true) {
+    if (!enabled) return;
+    if (name === "rotate") this._tone(520, 0.08, "triangle", 0.06);
+    else if (name === "align") {
+      this._tone(523.25, 0.18, "sine", 0.09, 0);
+      this._tone(659.25, 0.24, "sine", 0.08, 0.07);
+    } else if (name === "error") this._tone(190, 0.16, "sawtooth", 0.05);
+    else if (name === "dash") this._tone(420, 0.11, "sine", 0.05);
+    else if (name === "portalOpen") {
+      this._tone(440, 0.22, "sine", 0.08, 0);
+      this._tone(554.37, 0.24, "sine", 0.08, 0.08);
+      this._tone(659.25, 0.3, "sine", 0.09, 0.16);
+    } else if (name === "victory") {
+      this._tone(523.25, 0.22, "sine", 0.09, 0);
+      this._tone(659.25, 0.24, "sine", 0.09, 0.1);
+      this._tone(783.99, 0.28, "sine", 0.09, 0.2);
+      this._tone(1046.5, 0.42, "sine", 0.1, 0.32);
+    } else if (name === "failure") {
+      this._tone(320, 0.24, "triangle", 0.07, 0);
+      this._tone(240, 0.32, "triangle", 0.07, 0.14);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 4. Cove Environment (Layered Mystical Sheltered Cove Tide Pool)
 // ---------------------------------------------------------------------------
 class CoveEnvironment {
@@ -1485,6 +1545,7 @@ class Game {
     this.state = createInitialState();
     this.renderer = new Renderer(canvas);
     this.input = new InputManager();
+    this.sfx = new SoundFX();
     this.hud = hudElements;
 
     this._rafId = null;
@@ -1871,6 +1932,7 @@ class Game {
     this.updateHud();
 
     if (this.state.timeRemaining !== null && this.state.timeRemaining <= 0) {
+      this.sfx.play("failure", this.state.settings.soundEffects);
       this.transitionTo(GamePhase.FAILURE);
     }
   }
@@ -1904,6 +1966,7 @@ class Game {
           }
           this.state.eddyCooldown = 1.2;
           this.spawnRipple(e.x, e.y, "244, 63, 94");
+          this.sfx.play("error", this.state.settings.soundEffects);
           this.showFeedback("Moon-Tide Eddy! -3s", "error", 1.3);
         }
       }
@@ -1995,12 +2058,15 @@ class Game {
         this.spawnRipple(node.x, node.y, "253, 224, 71");
         if (allComplete) {
           this.spawnRipple(this.state.portal.x, this.state.portal.y, "186, 230, 253");
+          this.sfx.play("portalOpen", this.state.settings.soundEffects);
           this.showFeedback("Constellations Complete — Sky Portal Open!", "success", 2.2);
         } else {
+          this.sfx.play("align", this.state.settings.soundEffects);
           this.showFeedback(`Node ${node.label} Aligned!`, "success");
         }
       } else {
         this.spawnRipple(node.x, node.y, "248, 113, 113");
+        this.sfx.play("rotate", this.state.settings.soundEffects);
         this.showFeedback(`Node ${node.label} Misaligned — Keep Rotating`, "error", 1.2);
       }
       this.updateHud();
@@ -2033,6 +2099,7 @@ class Game {
       nextBtn.style.display = lvl < CONFIG.LEVELS.length ? "" : "none";
       nextBtn.textContent = `Continue to Level ${lvl + 1}`;
     }
+    this.sfx.play("victory", this.state.settings.soundEffects);
     this.transitionTo(GamePhase.VICTORY);
   }
 
@@ -2088,6 +2155,7 @@ class Game {
     p.vy = (dy / len) * dashSpeed;
     p.dashTimer = 0.16;
     p.dashCooldown = 1.4;
+    this.sfx.play("dash", this.state.settings.soundEffects);
     this.spawnRipple(p.x + p.width / 2, p.y + p.height / 2, "103, 232, 249");
   }
 
