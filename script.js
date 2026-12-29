@@ -24,9 +24,21 @@ const CONFIG = {
     OVERLAY_BG: "rgba(2, 6, 23, 0.72)",
   },
   PLAYER: {
-    SIZE: 36,
-    SPEED: 280,
+    WIDTH: 34,
+    HEIGHT: 46,
+    SPEED: 260,
+    ACCEL: 14,
+    FRICTION: 12,
   },
+  // Solid rock/stone hitboxes matching the sheltered cove foreground
+  OBSTACLES: [
+    { x: 0, y: 310, w: 92, h: 230 },     // Left lower cliff
+    { x: 92, y: 430, w: 90, h: 110 },   // Left rock outcrop
+    { x: 868, y: 320, w: 92, h: 220 },  // Right lower cliff
+    { x: 778, y: 440, w: 90, h: 100 },  // Right rock outcrop
+    { x: 104, y: 496, w: 82, h: 44 },   // Left tide-pool stone
+    { x: 750, y: 500, w: 96, h: 40 },   // Right tide-pool stone
+  ],
   LEVELS: [
     { id: 1, name: "Dawn Lagoon", difficulty: "Easy", desc: "Calm tides and gentle currents." },
     { id: 2, name: "Starlit Reef", difficulty: "Normal", desc: "Bright shoals beneath twin moons." },
@@ -60,13 +72,19 @@ function createInitialState() {
     frameCount: 0,
     settings: { ...CONFIG.DEFAULT_SETTINGS },
     player: {
-      x: (CONFIG.CANVAS.WIDTH - CONFIG.PLAYER.SIZE) / 2,
-      y: (CONFIG.CANVAS.HEIGHT - CONFIG.PLAYER.SIZE) / 2,
-      size: CONFIG.PLAYER.SIZE,
+      x: (CONFIG.CANVAS.WIDTH - CONFIG.PLAYER.WIDTH) / 2,
+      y: CONFIG.CANVAS.HEIGHT * 0.64,
+      width: CONFIG.PLAYER.WIDTH,
+      height: CONFIG.PLAYER.HEIGHT,
       speed: CONFIG.PLAYER.SPEED,
       vx: 0,
       vy: 0,
+      facing: 1, // 1 = right, -1 = left
+      animTime: 0,
+      isMoving: false,
+      trail: [],
     },
+    obstacles: CONFIG.OBSTACLES.map((o) => ({ ...o })),
     entities: [],
   };
 }
@@ -80,6 +98,18 @@ function resetState(state) {
   state.settings = prevSettings;
   state.phase = GamePhase.PLAYING;
   return state;
+}
+
+/**
+ * Axis-aligned bounding box (AABB) sprite collision check.
+ */
+function checkAABBCollision(a, b) {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -473,7 +503,7 @@ class Renderer {
       return;
     }
 
-    this.drawPlayer(state.player);
+    this.drawPlayer(state.player, state.settings?.glowEffects ?? true);
 
     if (state.phase === GamePhase.PAUSED) {
       this.drawOverlay("PAUSED", "Press P or Esc to resume");
@@ -505,14 +535,115 @@ class Renderer {
     ctx.stroke();
   }
 
-  drawPlayer(player) {
+  drawPlayer(player, glowEnabled = true) {
     const ctx = this.ctx;
-    ctx.fillStyle = CONFIG.COLORS.PLAYER;
-    ctx.strokeStyle = CONFIG.COLORS.PLAYER_OUTLINE;
-    ctx.lineWidth = 2;
 
-    ctx.fillRect(player.x, player.y, player.size, player.size);
-    ctx.strokeRect(player.x, player.y, player.size, player.size);
+    // Draw fading sparkle trail behind the walking explorer
+    if (glowEnabled && player.trail.length > 0) {
+      for (const p of player.trail) {
+        ctx.fillStyle = `rgba(125, 211, 252, ${p.alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const cx = player.x + player.width / 2;
+    const baseY = player.y + player.height;
+    const t = player.animTime;
+
+    // Subtle idle breathing vs. rhythmic walking bob
+    const bob = player.isMoving ? Math.abs(Math.sin(t * 10)) * 4.5 : Math.sin(t * 2.6) * 2.2;
+    const legSwing = player.isMoving ? Math.sin(t * 10) * 6 : 0;
+    const lean = player.isMoving ? 0.08 : 0;
+    const cloakSway = player.isMoving ? Math.sin(t * 10) * 4 : Math.sin(t * 2.2) * 1.8;
+
+    ctx.save();
+    ctx.translate(cx, baseY - bob);
+    ctx.scale(player.facing, 1);
+    ctx.rotate(lean);
+
+    // Soft ground shadow
+    ctx.fillStyle = "rgba(2, 6, 23, 0.42)";
+    ctx.beginPath();
+    ctx.ellipse(0, bob - 2, 16, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Boots / Legs (animated while walking)
+    ctx.fillStyle = "#1e293b";
+    ctx.beginPath();
+    ctx.roundRect(-8 + legSwing, -10, 7, 10, 3);
+    ctx.roundRect(2 - legSwing, -10, 7, 10, 3);
+    ctx.fill();
+
+    // Flowing explorer cloak
+    ctx.fillStyle = "#0f766e";
+    ctx.strokeStyle = "#5eead4";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-10, -28);
+    ctx.lineTo(10, -28);
+    ctx.quadraticCurveTo(15, -16, 13 + cloakSway * 0.4, -7);
+    ctx.lineTo(-15 - cloakSway, -6);
+    ctx.quadraticCurveTo(-14, -17, -10, -28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Golden belt sash
+    ctx.fillStyle = "#facc15";
+    ctx.fillRect(-10, -17, 20, 3);
+
+    // Head & glowing eyes
+    ctx.fillStyle = "#fde68a";
+    ctx.beginPath();
+    ctx.arc(1, -33, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.arc(4, -33.5, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mystic explorer hood / hat
+    ctx.fillStyle = "#1e3a8a";
+    ctx.strokeStyle = "#93c5fd";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-11, -34);
+    ctx.quadraticCurveTo(0, -49, 12, -34);
+    ctx.quadraticCurveTo(1, -37, -11, -34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Wooden staff with glowing arcane orb
+    ctx.strokeStyle = "#a16207";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(12, -6);
+    ctx.lineTo(15, -36);
+    ctx.stroke();
+
+    const orbX = 15;
+    const orbY = -39 + Math.sin(t * 4) * 1.6;
+    if (glowEnabled) {
+      const orbGlow = ctx.createRadialGradient(orbX, orbY, 1, orbX, orbY, 18);
+      orbGlow.addColorStop(0, "rgba(186, 230, 253, 0.95)");
+      orbGlow.addColorStop(0.45, "rgba(56, 189, 248, 0.45)");
+      orbGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = orbGlow;
+      ctx.beginPath();
+      ctx.arc(orbX, orbY, 18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = "#e0f2fe";
+    ctx.beginPath();
+    ctx.arc(orbX, orbY, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
   }
 
   drawOverlay(title, subtitle) {
@@ -744,16 +875,63 @@ class Game {
       dy *= inv;
     }
 
-    player.vx = dx * player.speed;
-    player.vy = dy * player.speed;
+    const targetVx = dx * player.speed;
+    const targetVy = dy * player.speed;
+    const blend = dx !== 0 || dy !== 0 ? CONFIG.PLAYER.ACCEL : CONFIG.PLAYER.FRICTION;
+    const alpha = 1 - Math.exp(-blend * dt);
 
-    player.x += player.vx * dt;
-    player.y += player.vy * dt;
+    player.vx += (targetVx - player.vx) * alpha;
+    player.vy += (targetVy - player.vy) * alpha;
 
-    const maxX = CONFIG.CANVAS.WIDTH - player.size;
-    const maxY = CONFIG.CANVAS.HEIGHT - player.size;
+    if (Math.abs(player.vx) < 1) player.vx = 0;
+    if (Math.abs(player.vy) < 1) player.vy = 0;
+
+    if (dx > 0) player.facing = 1;
+    else if (dx < 0) player.facing = -1;
+
+    player.isMoving = Math.hypot(player.vx, player.vy) > 12;
+    player.animTime += dt;
+
+    // Resolve X axis movement with obstacle collision
+    const nextX = player.x + player.vx * dt;
+    const boxX = { x: nextX, y: player.y, w: player.width, h: player.height };
+    if (!this.state.obstacles.some((obs) => checkAABBCollision(boxX, obs))) {
+      player.x = nextX;
+    } else {
+      player.vx = 0;
+    }
+
+    // Resolve Y axis movement with obstacle collision
+    const nextY = player.y + player.vy * dt;
+    const boxY = { x: player.x, y: nextY, w: player.width, h: player.height };
+    if (!this.state.obstacles.some((obs) => checkAABBCollision(boxY, obs))) {
+      player.y = nextY;
+    } else {
+      player.vy = 0;
+    }
+
+    // Keep player within playable cove boundaries
+    const minY = CONFIG.CANVAS.HEIGHT * 0.48;
+    const maxX = CONFIG.CANVAS.WIDTH - player.width;
+    const maxY = CONFIG.CANVAS.HEIGHT - player.height;
     player.x = Math.max(0, Math.min(maxX, player.x));
-    player.y = Math.max(0, Math.min(maxY, player.y));
+    player.y = Math.max(minY, Math.min(maxY, player.y));
+
+    // Update subtle sparkle trail when moving
+    if (player.isMoving && Math.random() < 0.45) {
+      player.trail.push({
+        x: player.x + player.width / 2 + (Math.random() - 0.5) * 14,
+        y: player.y + player.height - 6,
+        radius: 1.5 + Math.random() * 2,
+        alpha: 0.7,
+      });
+    }
+    for (let i = player.trail.length - 1; i >= 0; i -= 1) {
+      const p = player.trail[i];
+      p.alpha -= dt * 1.4;
+      p.y -= dt * 10;
+      if (p.alpha <= 0) player.trail.splice(i, 1);
+    }
   }
 
   updateHud() {
