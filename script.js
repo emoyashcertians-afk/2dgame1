@@ -82,7 +82,7 @@ const CONFIG = {
     radius: 44,
   },
   LEVELS: [
-    { id: 1, name: "Dawn Lagoon", difficulty: "Easy", desc: "Calm tides and gentle currents.", timeLimit: 60 },
+    { id: 1, name: "Sheltered Cove", difficulty: "Beginner", desc: "A safe, single-screen cove. Align two planisphere nodes; no tide hazards.", timeLimit: 120 },
     { id: 2, name: "Starlit Reef", difficulty: "Normal", desc: "Bright shoals beneath twin moons.", timeLimit: 50 },
     { id: 3, name: "Tempest Reach", difficulty: "Hard", desc: "Deep swells and shifting winds.", timeLimit: 42 },
   ],
@@ -839,6 +839,19 @@ class Renderer {
         ctx.fill();
       }
     }
+
+    ctx.fillStyle = "rgba(8, 22, 46, 0.9)";
+    ctx.strokeStyle = open ? "rgba(94, 234, 212, 0.8)" : "rgba(148, 163, 184, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(-78, radius + 12, 156, 22, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = open ? "#99f6e4" : "#cbd5e1";
+    ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(open ? "SKY PORTAL · OPEN" : "SKY PORTAL · LOCKED", 0, radius + 23);
 
     ctx.restore();
   }
