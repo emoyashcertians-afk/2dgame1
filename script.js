@@ -150,9 +150,10 @@ function createInitialState() {
         activated: false,
       };
     }),
-    portal: { ...CONFIG.SKY_PORTAL, open: false },
+    portal: { ...CONFIG.SKY_PORTAL, open: false, openProgress: 0, particles: [] },
     entities: [],
     effects: [],
+    feedback: null, // { text, kind: "success" | "error", timer }
     nearbyTarget: null,
     mouse: { x: 0, y: 0, hoveredTarget: null },
   };
@@ -594,6 +595,37 @@ class Renderer {
     this.drawEffects(state.effects);
     this.drawPlayer(state.player, glow);
     this.drawInteractionPrompt(state.nearbyTarget, state.elapsedTime);
+    this.drawFeedbackToast(state.feedback);
+  }
+
+  drawFeedbackToast(feedback) {
+    if (!feedback || feedback.timer <= 0) return;
+    const ctx = this.ctx;
+    const alpha = Math.min(1, feedback.timer / 0.4);
+    const isOk = feedback.kind === "success";
+    const text = feedback.text;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+    const w = ctx.measureText(text).width + 28;
+    const h = 30;
+    const x = CONFIG.CANVAS.WIDTH / 2 - w / 2;
+    const y = 26;
+
+    ctx.fillStyle = isOk ? "rgba(6, 78, 59, 0.9)" : "rgba(127, 29, 29, 0.9)";
+    ctx.strokeStyle = isOk ? "#5eead4" : "#fca5a5";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, CONFIG.CANVAS.WIDTH / 2, y + h / 2 + 0.5);
+    ctx.restore();
   }
 
   drawConstellations(nodes, portal, time, glowEnabled = true) {
@@ -729,44 +761,84 @@ class Renderer {
     if (!portal) return;
     const ctx = this.ctx;
     const { x, y, radius, open } = portal;
-    const pulse = 0.5 + 0.5 * Math.sin(time * 2.2);
+    const p = portal.openProgress ?? (open ? 1 : 0);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 2.6);
     const isHovered = hovered && hovered.kind === "portal";
+    const activeRadius = radius * (0.72 + 0.28 * p);
 
     ctx.save();
     ctx.translate(x, y);
 
     if (glowEnabled) {
-      const aura = ctx.createRadialGradient(0, 0, radius * 0.25, 0, 0, radius * 2.1);
-      if (open) {
-        aura.addColorStop(0, "rgba(186, 230, 253, 0.7)");
-        aura.addColorStop(0.45, "rgba(56, 189, 248, 0.35)");
+      const auraR = activeRadius * (1.8 + 0.8 * p);
+      const aura = ctx.createRadialGradient(0, 0, activeRadius * 0.2, 0, 0, auraR);
+      if (p > 0.05) {
+        aura.addColorStop(0, `rgba(224, 242, 254, ${0.75 * p})`);
+        aura.addColorStop(0.4, `rgba(56, 189, 248, ${0.38 * p})`);
+        aura.addColorStop(0.7, `rgba(45, 212, 191, ${0.18 * p})`);
         aura.addColorStop(1, "rgba(14, 116, 144, 0)");
       } else {
-        aura.addColorStop(0, `rgba(125, 211, 252, ${0.22 + pulse * 0.1})`);
-        aura.addColorStop(0.55, "rgba(56, 189, 248, 0.08)");
+        aura.addColorStop(0, `rgba(125, 211, 252, ${0.18 + pulse * 0.08})`);
         aura.addColorStop(1, "rgba(14, 116, 144, 0)");
       }
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(0, 0, radius * 2.1, 0, Math.PI * 2);
+      ctx.arc(0, 0, auraR, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Inner swirling vortex
-    ctx.fillStyle = open ? "rgba(56, 189, 248, 0.45)" : "rgba(15, 35, 66, 0.55)";
+    const vortex = ctx.createRadialGradient(0, 0, 2, 0, 0, activeRadius - 4);
+    if (p > 0.05) {
+      vortex.addColorStop(0, `rgba(240, 249, 255, ${0.9 * p})`);
+      vortex.addColorStop(0.45, `rgba(56, 189, 248, ${0.65 * p})`);
+      vortex.addColorStop(1, "rgba(12, 42, 78, 0.85)");
+    } else {
+      vortex.addColorStop(0, "rgba(30, 58, 95, 0.5)");
+      vortex.addColorStop(1, "rgba(8, 22, 46, 0.65)");
+    }
+    ctx.fillStyle = vortex;
     ctx.beginPath();
-    ctx.arc(0, 0, radius - 6, 0, Math.PI * 2);
+    ctx.arc(0, 0, activeRadius - 4, 0, Math.PI * 2);
     ctx.fill();
 
-    // Outer celestial ring
-    ctx.rotate(time * (open ? 0.9 : 0.25));
-    ctx.strokeStyle = isHovered ? "#fef08a" : open ? "#bae6fd" : "rgba(125, 211, 252, 0.65)";
-    ctx.lineWidth = isHovered ? 4.5 : open ? 3.5 : 2.5;
+    // Outer rotating celestial rune ring
+    ctx.save();
+    ctx.rotate(time * (0.25 + p * 0.9));
+    ctx.strokeStyle = isHovered ? "#fef08a" : p > 0.5 ? "#bae6fd" : "rgba(125, 211, 252, 0.65)";
+    ctx.lineWidth = isHovered ? 4.5 : 2.5 + p * 1.4;
     ctx.setLineDash([12, 8]);
     ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.arc(0, 0, activeRadius, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.restore();
+
+    // Counter-rotating inner ring when opening/open
+    if (p > 0.05) {
+      ctx.save();
+      ctx.rotate(-time * 1.25);
+      ctx.strokeStyle = `rgba(253, 224, 71, ${0.75 * p})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, activeRadius * 0.68, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Orbiting portal particles
+    if (portal.particles && portal.particles.length > 0) {
+      for (const pt of portal.particles) {
+        const px = Math.cos(pt.angle) * pt.dist;
+        const py = Math.sin(pt.angle) * pt.dist;
+        ctx.fillStyle = `rgba(186, 230, 253, ${pt.alpha * p})`;
+        ctx.beginPath();
+        ctx.arc(px, py, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
     ctx.restore();
   }
@@ -1523,10 +1595,53 @@ class Game {
     this.state.effects.push({ x, y, radius: 12, alpha: 0.95, color });
   }
 
+  showFeedback(text, kind = "success", duration = 1.6) {
+    this.state.feedback = { text, kind, timer: duration };
+  }
+
+  validateConstellationAlignment() {
+    let alignedCount = 0;
+    for (const node of this.state.nodes) {
+      const aligned = isAngleAligned(node.targetAngle, node.goalAngle);
+      node.activated = aligned;
+      if (aligned) alignedCount += 1;
+    }
+    const complete = alignedCount === this.state.nodes.length;
+    this.state.portal.open = complete;
+    return complete;
+  }
+
   updateEffects(dt) {
+    if (this.state.feedback) {
+      this.state.feedback.timer -= dt;
+      if (this.state.feedback.timer <= 0) this.state.feedback = null;
+    }
+
     for (const node of this.state.nodes) {
       const alpha = 1 - Math.exp(-12 * dt);
       node.angle += (node.targetAngle - node.angle) * alpha;
+    }
+
+    // Animate sky portal opening & swirling particles
+    const portal = this.state.portal;
+    const targetOpen = portal.open ? 1 : 0;
+    portal.openProgress += (targetOpen - portal.openProgress) * (1 - Math.exp(-4.5 * dt));
+
+    if (portal.open && portal.particles.length < 22 && Math.random() < 0.5) {
+      portal.particles.push({
+        angle: Math.random() * Math.PI * 2,
+        dist: portal.radius + 14 + Math.random() * 22,
+        speed: 1.8 + Math.random() * 1.4,
+        size: 1.5 + Math.random() * 2,
+        alpha: 0.85,
+      });
+    }
+    for (let i = portal.particles.length - 1; i >= 0; i -= 1) {
+      const pt = portal.particles[i];
+      pt.angle += pt.speed * dt;
+      pt.dist -= dt * 22;
+      pt.alpha -= dt * 0.45;
+      if (pt.dist < 4 || pt.alpha <= 0) portal.particles.splice(i, 1);
     }
 
     for (let i = this.state.effects.length - 1; i >= 0; i -= 1) {
@@ -1540,27 +1655,32 @@ class Game {
   interactWithTarget(target, direction = 1) {
     if (target.kind === "node" && target.node) {
       const node = target.node;
+      const wasAligned = node.activated;
       node.targetAngle += direction * (Math.PI / 2);
-      const aligned = isAngleAligned(node.targetAngle, node.goalAngle);
 
-      if (aligned && !node.activated) {
-        node.activated = true;
+      const allComplete = this.validateConstellationAlignment();
+
+      if (node.activated && !wasAligned) {
         this.state.score += 100;
         this.spawnRipple(node.x, node.y, "253, 224, 71");
-        if (this.state.nodes.every((n) => n.activated)) {
-          this.state.portal.open = true;
+        if (allComplete) {
           this.spawnRipple(this.state.portal.x, this.state.portal.y, "186, 230, 253");
+          this.showFeedback("Constellations Complete — Sky Portal Open!", "success", 2.2);
+        } else {
+          this.showFeedback(`Node ${node.label} Aligned!`, "success");
         }
-      } else if (!aligned && node.activated) {
-        node.activated = false;
-        this.state.portal.open = false;
-        this.spawnRipple(node.x, node.y, "125, 211, 252");
       } else {
-        this.spawnRipple(node.x, node.y, "103, 232, 249");
+        this.spawnRipple(node.x, node.y, "248, 113, 113");
+        this.showFeedback(`Node ${node.label} Misaligned — Keep Rotating`, "error", 1.2);
       }
       this.updateHud();
-    } else if (target.kind === "portal" && this.state.portal.open) {
-      this._triggerVictory();
+    } else if (target.kind === "portal") {
+      if (this.validateConstellationAlignment()) {
+        this._triggerVictory();
+      } else {
+        this.spawnRipple(this.state.portal.x, this.state.portal.y, "248, 113, 113");
+        this.showFeedback("Portal Locked — Align Both Nodes First", "error", 1.8);
+      }
     }
   }
 
