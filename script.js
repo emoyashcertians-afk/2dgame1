@@ -122,6 +122,9 @@ function createInitialState() {
     nodes: CONFIG.PLANISPHERE_NODES.map((n) => ({ ...n, activated: false })),
     portal: { ...CONFIG.SKY_PORTAL, open: false },
     entities: [],
+    effects: [],
+    nearbyTarget: null,
+    mouse: { x: 0, y: 0, hoveredTarget: null },
   };
 }
 
@@ -544,17 +547,63 @@ class Renderer {
     }
 
     const glow = state.settings?.glowEffects ?? true;
-    this.drawSkyPortal(state.portal, state.elapsedTime, glow);
+    this.drawSkyPortal(state.portal, state.elapsedTime, glow, state.mouse?.hoveredTarget);
     this.drawPlatforms(state.platforms);
-    this.drawPlanisphereNodes(state.nodes, state.elapsedTime, glow);
+    this.drawPlanisphereNodes(state.nodes, state.elapsedTime, glow, state.mouse?.hoveredTarget);
+    this.drawEffects(state.effects);
     this.drawPlayer(state.player, glow);
+    this.drawInteractionPrompt(state.nearbyTarget, state.elapsedTime);
   }
 
-  drawSkyPortal(portal, time, glowEnabled = true) {
+  drawEffects(effects) {
+    if (!effects || effects.length === 0) return;
+    const ctx = this.ctx;
+    for (const fx of effects) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(${fx.color}, ${fx.alpha})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(fx.x, fx.y, fx.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  drawInteractionPrompt(target, time) {
+    if (!target) return;
+    const ctx = this.ctx;
+    const bob = Math.sin(time * 5) * 2.5;
+    const px = target.x;
+    const py = target.y - target.radius - 26 + bob;
+    const text = target.kind === "portal" ? "[E / Click] Enter Portal" : `[E / Click] Activate ${target.label}`;
+
+    ctx.save();
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    const tw = ctx.measureText(text).width;
+    const bw = tw + 18;
+    const bh = 24;
+
+    ctx.fillStyle = "rgba(8, 22, 46, 0.88)";
+    ctx.strokeStyle = target.kind === "portal" ? "#bae6fd" : "#5eead4";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(px - bw / 2, py - bh / 2, bw, bh, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f0f9ff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, px, py + 0.5);
+    ctx.restore();
+  }
+
+  drawSkyPortal(portal, time, glowEnabled = true, hovered = null) {
     if (!portal) return;
     const ctx = this.ctx;
     const { x, y, radius, open } = portal;
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.2);
+    const isHovered = hovered && hovered.kind === "portal";
 
     ctx.save();
     ctx.translate(x, y);
@@ -584,8 +633,8 @@ class Renderer {
 
     // Outer celestial ring
     ctx.rotate(time * (open ? 0.9 : 0.25));
-    ctx.strokeStyle = open ? "#bae6fd" : "rgba(125, 211, 252, 0.65)";
-    ctx.lineWidth = open ? 3.5 : 2.5;
+    ctx.strokeStyle = isHovered ? "#fef08a" : open ? "#bae6fd" : "rgba(125, 211, 252, 0.65)";
+    ctx.lineWidth = isHovered ? 4.5 : open ? 3.5 : 2.5;
     ctx.setLineDash([12, 8]);
     ctx.beginPath();
     ctx.arc(0, 0, radius, 0, Math.PI * 2);
@@ -624,7 +673,7 @@ class Renderer {
     }
   }
 
-  drawPlanisphereNodes(nodes, time, glowEnabled = true) {
+  drawPlanisphereNodes(nodes, time, glowEnabled = true, hovered = null) {
     if (!nodes) return;
     const ctx = this.ctx;
 
@@ -632,6 +681,7 @@ class Renderer {
       const bob = Math.sin(time * 2.4 + n.id * 1.3) * 4;
       const ny = n.y + bob;
       const active = n.activated;
+      const isHovered = hovered && hovered.kind === "node" && hovered.id === n.id;
 
       if (glowEnabled) {
         const g = ctx.createRadialGradient(n.x, ny, 2, n.x, ny, n.radius * 2.3);
@@ -643,11 +693,11 @@ class Renderer {
         ctx.fill();
       }
 
-      // Outer orbit ring
-      ctx.strokeStyle = active ? "#fde047" : "#7dd3fc";
-      ctx.lineWidth = 1.8;
+      // Outer orbit ring (brightens on hover)
+      ctx.strokeStyle = active ? "#fde047" : isHovered ? "#ffffff" : "#7dd3fc";
+      ctx.lineWidth = isHovered ? 2.8 : 1.8;
       ctx.beginPath();
-      ctx.arc(n.x, ny, n.radius + 4, 0, Math.PI * 2);
+      ctx.arc(n.x, ny, n.radius + (isHovered ? 6 : 4), 0, Math.PI * 2);
       ctx.stroke();
 
       // Core orb
@@ -839,12 +889,59 @@ class Game {
   start() {
     this.input.attach();
     this._unsubscribeInput = this.input.onKeyPress((code) => this.handleKeyPress(code));
+    this._bindMouse();
     this._initMenuUi();
     this.updateHud();
     this.renderer.render(this.state);
 
     this._lastTimestamp = performance.now();
     this._rafId = requestAnimationFrame(this._loop);
+  }
+
+  _bindMouse() {
+    const canvas = this.renderer.canvas;
+    const toLogical = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * CONFIG.CANVAS.WIDTH,
+        y: ((e.clientY - rect.top) / rect.height) * CONFIG.CANVAS.HEIGHT,
+      };
+    };
+
+    canvas.addEventListener("mousemove", (e) => {
+      const pt = toLogical(e);
+      this.state.mouse.x = pt.x;
+      this.state.mouse.y = pt.y;
+      if (this.state.phase !== GamePhase.PLAYING) {
+        this.state.mouse.hoveredTarget = null;
+        canvas.style.cursor = "default";
+        return;
+      }
+      const target = this._findTargetAt(pt.x, pt.y);
+      this.state.mouse.hoveredTarget = target;
+      canvas.style.cursor = target ? "pointer" : "default";
+    });
+
+    canvas.addEventListener("click", (e) => {
+      if (this.state.phase !== GamePhase.PLAYING) return;
+      const pt = toLogical(e);
+      const target = this._findTargetAt(pt.x, pt.y);
+      if (target) {
+        this.interactWithTarget(target);
+      }
+    });
+  }
+
+  _findTargetAt(x, y) {
+    for (const node of this.state.nodes) {
+      if (!node.activated && Math.hypot(x - node.x, y - node.y) <= node.radius + 14) {
+        return { kind: "node", id: node.id, x: node.x, y: node.y, radius: node.radius, label: node.label, node };
+      }
+    }
+    if (this.state.portal.open && Math.hypot(x - this.state.portal.x, y - this.state.portal.y) <= this.state.portal.radius + 10) {
+      return { kind: "portal", x: this.state.portal.x, y: this.state.portal.y, radius: this.state.portal.radius };
+    }
+    return null;
   }
 
   _initMenuUi() {
@@ -1014,6 +1111,13 @@ class Game {
       return;
     }
 
+    if (code === "KeyE" || code === "Space") {
+      if (this.state.phase === GamePhase.PLAYING && this.state.nearbyTarget) {
+        this.interactWithTarget(this.state.nearbyTarget);
+      }
+      return;
+    }
+
     if (code === "KeyP" || code === "Escape") {
       if (this.state.phase === GamePhase.PLAYING) {
         this.transitionTo(GamePhase.PAUSED);
@@ -1057,6 +1161,7 @@ class Game {
     this.state.elapsedTime += dt;
     this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
     this.updatePlayer(dt);
+    this.updateEffects(dt);
     this.checkObjectives();
     this.updateHud();
 
@@ -1065,47 +1170,86 @@ class Game {
     }
   }
 
+  spawnRipple(x, y, color = "103, 232, 249") {
+    this.state.effects.push({ x, y, radius: 12, alpha: 0.95, color });
+  }
+
+  updateEffects(dt) {
+    for (let i = this.state.effects.length - 1; i >= 0; i -= 1) {
+      const fx = this.state.effects[i];
+      fx.radius += dt * 95;
+      fx.alpha -= dt * 1.9;
+      if (fx.alpha <= 0) this.state.effects.splice(i, 1);
+    }
+  }
+
+  interactWithTarget(target) {
+    if (target.kind === "node" && target.node && !target.node.activated) {
+      target.node.activated = true;
+      this.state.score += 100;
+      this.spawnRipple(target.node.x, target.node.y, "253, 224, 71");
+      if (this.state.nodes.every((n) => n.activated)) {
+        this.state.portal.open = true;
+        this.spawnRipple(this.state.portal.x, this.state.portal.y, "186, 230, 253");
+      }
+      this.updateHud();
+    } else if (target.kind === "portal" && this.state.portal.open) {
+      this._triggerVictory();
+    }
+  }
+
+  _triggerVictory() {
+    const lvl = this.state.selectedLevel;
+    this.state.score += Math.round(this.state.timeRemaining * 10);
+    this.state.progress.completedLevels.add(lvl);
+    this.state.progress.unlockedLevels.add(Math.min(CONFIG.LEVELS.length, lvl + 1));
+    const prevBest = this.state.progress.bestScores[lvl] ?? 0;
+    if (this.state.score > prevBest) {
+      this.state.progress.bestScores[lvl] = this.state.score;
+    }
+    const summary = document.getElementById("victory-summary");
+    if (summary) {
+      summary.textContent = `Level ${lvl} cleared! Score: ${this.state.score} · Best: ${this.state.progress.bestScores[lvl]}`;
+    }
+    const nextBtn = document.getElementById("btn-next-level");
+    if (nextBtn) {
+      nextBtn.style.display = lvl < CONFIG.LEVELS.length ? "" : "none";
+    }
+    this.transitionTo(GamePhase.VICTORY);
+  }
+
   checkObjectives() {
     const p = this.state.player;
     const pcx = p.x + p.width / 2;
     const pcy = p.y + p.height / 2;
 
-    // Activate planisphere nodes on contact
-    let activatedCount = 0;
+    let nearest = null;
+    let bestDist = Infinity;
+
     for (const node of this.state.nodes) {
-      if (!node.activated && Math.hypot(pcx - node.x, pcy - node.y) < node.radius + 24) {
-        node.activated = true;
-        this.state.score += 100;
-      }
-      if (node.activated) activatedCount += 1;
-    }
-
-    // Open sky portal once all nodes are activated
-    this.state.portal.open = activatedCount === this.state.nodes.length;
-
-    // Check victory when reaching the open portal
-    if (this.state.portal.open) {
-      const dist = Math.hypot(pcx - this.state.portal.x, pcy - this.state.portal.y);
-      if (dist < this.state.portal.radius + 14) {
-        const lvl = this.state.selectedLevel;
-        this.state.score += Math.round(this.state.timeRemaining * 10);
-        this.state.progress.completedLevels.add(lvl);
-        this.state.progress.unlockedLevels.add(Math.min(CONFIG.LEVELS.length, lvl + 1));
-        const prevBest = this.state.progress.bestScores[lvl] ?? 0;
-        if (this.state.score > prevBest) {
-          this.state.progress.bestScores[lvl] = this.state.score;
+      if (!node.activated) {
+        const d = Math.hypot(pcx - node.x, pcy - node.y);
+        if (d < 86 && d < bestDist) {
+          bestDist = d;
+          nearest = { kind: "node", id: node.id, x: node.x, y: node.y, radius: node.radius, label: node.label, node };
         }
-        const summary = document.getElementById("victory-summary");
-        if (summary) {
-          summary.textContent = `Level ${lvl} cleared! Score: ${this.state.score} · Best: ${this.state.progress.bestScores[lvl]}`;
-        }
-        const nextBtn = document.getElementById("btn-next-level");
-        if (nextBtn) {
-          nextBtn.style.display = lvl < CONFIG.LEVELS.length ? "" : "none";
-        }
-        this.transitionTo(GamePhase.VICTORY);
       }
     }
+
+    const allDone = this.state.nodes.every((n) => n.activated);
+    this.state.portal.open = allDone;
+
+    if (allDone) {
+      const pd = Math.hypot(pcx - this.state.portal.x, pcy - this.state.portal.y);
+      if (pd < this.state.portal.radius + 64) {
+        nearest = { kind: "portal", x: this.state.portal.x, y: this.state.portal.y, radius: this.state.portal.radius };
+      }
+      if (pd < this.state.portal.radius + 10) {
+        this._triggerVictory();
+      }
+    }
+
+    this.state.nearbyTarget = nearest;
   }
 
   updatePlayer(dt) {
