@@ -117,7 +117,16 @@ function createInitialState() {
     },
     obstacles: CONFIG.OBSTACLES.map((o) => ({ ...o })),
     platforms: CONFIG.PLATFORMS.map((p) => ({ ...p })),
-    nodes: CONFIG.PLANISPHERE_NODES.map((n) => ({ ...n, activated: false })),
+    nodes: CONFIG.PLANISPHERE_NODES.map((n, idx) => {
+      const startAngle = idx === 0 ? Math.PI / 2 : -Math.PI / 2;
+      return {
+        ...n,
+        angle: startAngle,
+        targetAngle: startAngle,
+        goalAngle: 0,
+        activated: false,
+      };
+    }),
     portal: { ...CONFIG.SKY_PORTAL, open: false },
     entities: [],
     effects: [],
@@ -139,6 +148,16 @@ function resetState(state) {
   state.timeRemaining = levelConfig.timeLimit;
   state.phase = GamePhase.PLAYING;
   return state;
+}
+
+function normalizeAngle(rad) {
+  const tau = Math.PI * 2;
+  return ((rad % tau) + tau) % tau;
+}
+
+function isAngleAligned(angle, goal, epsilon = 0.05) {
+  const diff = Math.abs(normalizeAngle(angle) - normalizeAngle(goal));
+  return diff < epsilon || Math.PI * 2 - diff < epsilon;
 }
 
 /**
@@ -573,7 +592,10 @@ class Renderer {
     const bob = Math.sin(time * 5) * 2.5;
     const px = target.x;
     const py = target.y - target.radius - 26 + bob;
-    const text = target.kind === "portal" ? "[E / Click] Enter Portal" : `[E / Click] Activate ${target.label}`;
+    const text =
+      target.kind === "portal"
+        ? "[E / Click] Enter Portal"
+        : `[Q/R or L/R Click] Rotate ${target.label}`;
 
     ctx.save();
     ctx.font = "600 12px system-ui, -apple-system, sans-serif";
@@ -735,9 +757,9 @@ class Renderer {
         ctx.fill();
       }
 
-      // Rotating mechanical gear ring
+      // Rotating mechanical gear ring (driven by player rotation angle)
       ctx.save();
-      ctx.rotate(time * (active ? 0.9 : 0.35) * (n.id === 1 ? 1 : -1));
+      ctx.rotate(n.angle);
       ctx.strokeStyle = active ? "#fde047" : isHovered ? "#ffffff" : "#7dd3fc";
       ctx.lineWidth = isHovered ? 2.6 : 1.8;
       ctx.beginPath();
@@ -751,7 +773,22 @@ class Renderer {
         ctx.lineTo(Math.cos(ang) * (r + 9), Math.sin(ang) * (r + 9));
         ctx.stroke();
       }
+
+      // Alignment notch marker at the top (0 rad goal aligns with top marker)
+      ctx.fillStyle = active ? "#fef08a" : "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(0, -(r + 11), 3.2, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
+
+      // Fixed top target notch so the player can clearly see alignment
+      ctx.fillStyle = active ? "#fde047" : "rgba(255, 255, 255, 0.7)";
+      ctx.beginPath();
+      ctx.moveTo(0, -(r + 15));
+      ctx.lineTo(-4, -(r + 22));
+      ctx.lineTo(4, -(r + 22));
+      ctx.closePath();
+      ctx.fill();
 
       // Circular star-wheel mask backdrop
       ctx.fillStyle = active ? "#1e293b" : "#0b223d";
@@ -1020,9 +1057,29 @@ class Game {
       const pt = toLogical(e);
       const target = this._findTargetAt(pt.x, pt.y);
       if (target) {
-        this.interactWithTarget(target);
+        this.interactWithTarget(target, 1); // Left-click rotates clockwise
       }
     });
+
+    canvas.addEventListener("contextmenu", (e) => {
+      if (this.state.phase !== GamePhase.PLAYING) return;
+      const pt = toLogical(e);
+      const target = this._findTargetAt(pt.x, pt.y);
+      if (target && target.kind === "node") {
+        e.preventDefault();
+        this.interactWithTarget(target, -1); // Right-click rotates anticlockwise
+      }
+    });
+
+    canvas.addEventListener("wheel", (e) => {
+      if (this.state.phase !== GamePhase.PLAYING) return;
+      const pt = toLogical(e);
+      const target = this._findTargetAt(pt.x, pt.y);
+      if (target && target.kind === "node") {
+        e.preventDefault();
+        this.interactWithTarget(target, e.deltaY > 0 ? 1 : -1);
+      }
+    }, { passive: false });
   }
 
   _findTargetAt(x, y) {
@@ -1204,9 +1261,16 @@ class Game {
       return;
     }
 
-    if (code === "KeyE" || code === "Space") {
+    if (code === "KeyE" || code === "KeyR" || code === "Space") {
       if (this.state.phase === GamePhase.PLAYING && this.state.nearbyTarget) {
-        this.interactWithTarget(this.state.nearbyTarget);
+        this.interactWithTarget(this.state.nearbyTarget, 1); // Clockwise
+      }
+      return;
+    }
+
+    if (code === "KeyQ") {
+      if (this.state.phase === GamePhase.PLAYING && this.state.nearbyTarget && this.state.nearbyTarget.kind === "node") {
+        this.interactWithTarget(this.state.nearbyTarget, -1); // Anticlockwise
       }
       return;
     }
@@ -1268,6 +1332,11 @@ class Game {
   }
 
   updateEffects(dt) {
+    for (const node of this.state.nodes) {
+      const alpha = 1 - Math.exp(-12 * dt);
+      node.angle += (node.targetAngle - node.angle) * alpha;
+    }
+
     for (let i = this.state.effects.length - 1; i >= 0; i -= 1) {
       const fx = this.state.effects[i];
       fx.radius += dt * 95;
@@ -1276,14 +1345,26 @@ class Game {
     }
   }
 
-  interactWithTarget(target) {
-    if (target.kind === "node" && target.node && !target.node.activated) {
-      target.node.activated = true;
-      this.state.score += 100;
-      this.spawnRipple(target.node.x, target.node.y, "253, 224, 71");
-      if (this.state.nodes.every((n) => n.activated)) {
-        this.state.portal.open = true;
-        this.spawnRipple(this.state.portal.x, this.state.portal.y, "186, 230, 253");
+  interactWithTarget(target, direction = 1) {
+    if (target.kind === "node" && target.node) {
+      const node = target.node;
+      node.targetAngle += direction * (Math.PI / 2);
+      const aligned = isAngleAligned(node.targetAngle, node.goalAngle);
+
+      if (aligned && !node.activated) {
+        node.activated = true;
+        this.state.score += 100;
+        this.spawnRipple(node.x, node.y, "253, 224, 71");
+        if (this.state.nodes.every((n) => n.activated)) {
+          this.state.portal.open = true;
+          this.spawnRipple(this.state.portal.x, this.state.portal.y, "186, 230, 253");
+        }
+      } else if (!aligned && node.activated) {
+        node.activated = false;
+        this.state.portal.open = false;
+        this.spawnRipple(node.x, node.y, "125, 211, 252");
+      } else {
+        this.spawnRipple(node.x, node.y, "103, 232, 249");
       }
       this.updateHud();
     } else if (target.kind === "portal" && this.state.portal.open) {
