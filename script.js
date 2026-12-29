@@ -47,12 +47,10 @@ const CONFIG = {
     { x: 255, y: 298, w: 140, h: 16 },  // Upper-left floating slab
     { x: 565, y: 298, w: 140, h: 16 },  // Upper-right floating slab
   ],
-  // Planisphere nodes positioned clearly above the platforms
+  // Two interconnected tidepool-eddy planisphere nodes
   PLANISPHERE_NODES: [
-    { id: 1, x: 222, y: 344, radius: 14, label: "I" },
-    { id: 2, x: 325, y: 260, radius: 14, label: "II" },
-    { id: 3, x: 635, y: 260, radius: 14, label: "III" },
-    { id: 4, x: 738, y: 344, radius: 14, label: "IV" },
+    { id: 1, x: 245, y: 342, radius: 28, label: "I", symbol: "star" },
+    { id: 2, x: 715, y: 342, radius: 28, label: "II", symbol: "moon" },
   ],
   // Sky portal centered high above the cove
   SKY_PORTAL: {
@@ -674,44 +672,139 @@ class Renderer {
   }
 
   drawPlanisphereNodes(nodes, time, glowEnabled = true, hovered = null) {
-    if (!nodes) return;
+    if (!nodes || nodes.length === 0) return;
     const ctx = this.ctx;
 
+    // Interconnecting energy tether between the two tidepool-eddy nodes
+    if (nodes.length >= 2) {
+      const a = nodes[0];
+      const b = nodes[1];
+      const ay = a.y + Math.sin(time * 2.1 + a.id * 1.4) * 4;
+      const by = b.y + Math.sin(time * 2.1 + b.id * 1.4) * 4;
+      const bothActive = a.activated && b.activated;
+      const anyActive = a.activated || b.activated;
+
+      ctx.save();
+      const midX = (a.x + b.x) / 2;
+      const midY = (ay + by) / 2 - 22 + Math.sin(time * 1.8) * 8;
+      ctx.beginPath();
+      ctx.moveTo(a.x, ay);
+      ctx.quadraticCurveTo(midX, midY, b.x, by);
+      ctx.strokeStyle = bothActive
+        ? "rgba(253, 224, 71, 0.85)"
+        : anyActive
+          ? "rgba(94, 234, 212, 0.65)"
+          : "rgba(56, 189, 248, 0.35)";
+      ctx.lineWidth = bothActive ? 3.5 : 2;
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = -time * 28;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     for (const n of nodes) {
-      const bob = Math.sin(time * 2.4 + n.id * 1.3) * 4;
+      const bob = Math.sin(time * 2.1 + n.id * 1.4) * 4;
       const ny = n.y + bob;
+      const r = n.radius;
       const active = n.activated;
       const isHovered = hovered && hovered.kind === "node" && hovered.id === n.id;
 
+      ctx.save();
+      ctx.translate(n.x, ny);
+
+      // Tidepool eddy swirl beneath the node
+      ctx.strokeStyle = active ? "rgba(253, 224, 71, 0.35)" : "rgba(45, 212, 191, 0.28)";
+      ctx.lineWidth = 1.6;
+      for (let ring = 0; ring < 2; ring += 1) {
+        const er = r + 10 + ring * 9;
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.65, er, er * 0.28, 0, time * 1.4 + ring, time * 1.4 + ring + Math.PI * 1.4);
+        ctx.stroke();
+      }
+
+      // Outer glow aura
       if (glowEnabled) {
-        const g = ctx.createRadialGradient(n.x, ny, 2, n.x, ny, n.radius * 2.3);
-        g.addColorStop(0, active ? "rgba(253, 224, 71, 0.7)" : "rgba(103, 232, 249, 0.55)");
+        const g = ctx.createRadialGradient(0, 0, 4, 0, 0, r * 2.1);
+        g.addColorStop(0, active ? "rgba(253, 224, 71, 0.65)" : "rgba(103, 232, 249, 0.5)");
+        g.addColorStop(0.5, active ? "rgba(250, 204, 21, 0.18)" : "rgba(14, 116, 144, 0.16)");
         g.addColorStop(1, "rgba(14, 116, 144, 0)");
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(n.x, ny, n.radius * 2.3, 0, Math.PI * 2);
+        ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Outer orbit ring (brightens on hover)
+      // Rotating mechanical gear ring
+      ctx.save();
+      ctx.rotate(time * (active ? 0.9 : 0.35) * (n.id === 1 ? 1 : -1));
       ctx.strokeStyle = active ? "#fde047" : isHovered ? "#ffffff" : "#7dd3fc";
-      ctx.lineWidth = isHovered ? 2.8 : 1.8;
+      ctx.lineWidth = isHovered ? 2.6 : 1.8;
       ctx.beginPath();
-      ctx.arc(n.x, ny, n.radius + (isHovered ? 6 : 4), 0, Math.PI * 2);
+      ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Core orb
-      ctx.fillStyle = active ? "#fef08a" : "#e0f2fe";
+      for (let t = 0; t < 12; t += 1) {
+        const ang = (t / 12) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * (r + 3), Math.sin(ang) * (r + 3));
+        ctx.lineTo(Math.cos(ang) * (r + 9), Math.sin(ang) * (r + 9));
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Circular star-wheel mask backdrop
+      ctx.fillStyle = active ? "#1e293b" : "#0b223d";
       ctx.beginPath();
-      ctx.arc(n.x, ny, n.radius - 3, 0, Math.PI * 2);
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
 
-      // Roman numeral label
-      ctx.fillStyle = "#082f49";
-      ctx.font = "700 10px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(n.label, n.x, ny + 0.5);
+      // Counter-rotating inner astrolabe ring
+      ctx.save();
+      ctx.rotate(-time * 0.55 * (n.id === 1 ? 1 : -1));
+      ctx.strokeStyle = active ? "rgba(254, 240, 138, 0.75)" : "rgba(125, 211, 252, 0.55)";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Distinct celestial symbol inside each star-wheel mask
+      ctx.fillStyle = active ? "#fef08a" : "#bae6fd";
+      if (n.symbol === "star") {
+        // 4-point guiding star
+        ctx.beginPath();
+        for (let i = 0; i < 8; i += 1) {
+          const rad = i % 2 === 0 ? r * 0.46 : r * 0.16;
+          const a = (i / 8) * Math.PI * 2 - Math.PI / 2 + time * 0.2;
+          if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Crescent moon
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = active ? "#1e293b" : "#0b223d";
+        ctx.beginPath();
+        ctx.arc(r * 0.16, -r * 0.08, r * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Glowing center core
+      const core = ctx.createRadialGradient(0, 0, 1, 0, 0, 7);
+      core.addColorStop(0, "#ffffff");
+      core.addColorStop(1, active ? "rgba(253, 224, 71, 0)" : "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
     }
   }
 
