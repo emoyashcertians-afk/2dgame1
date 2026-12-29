@@ -52,6 +52,29 @@ const CONFIG = {
     { id: 1, x: 245, y: 342, radius: 28, label: "I", symbol: "star" },
     { id: 2, x: 715, y: 342, radius: 28, label: "II", symbol: "moon" },
   ],
+  // Unique constellation star patterns tied to each planisphere node
+  CONSTELLATIONS: {
+    1: {
+      name: "Tide-Star",
+      stars: [
+        { x: 155, y: 150 },
+        { x: 220, y: 108 },
+        { x: 295, y: 132 },
+        { x: 245, y: 196 },
+      ],
+      edges: [[0, 1], [1, 2], [2, 3], [3, 0]],
+    },
+    2: {
+      name: "Moon-Crown",
+      stars: [
+        { x: 665, y: 132 },
+        { x: 735, y: 102 },
+        { x: 805, y: 148 },
+        { x: 725, y: 194 },
+      ],
+      edges: [[0, 1], [1, 2], [2, 3], [3, 1]],
+    },
+  },
   // Sky portal centered high above the cove
   SKY_PORTAL: {
     x: 480,
@@ -564,12 +587,96 @@ class Renderer {
     }
 
     const glow = state.settings?.glowEffects ?? true;
+    this.drawConstellations(state.nodes, state.portal, state.elapsedTime, glow);
     this.drawSkyPortal(state.portal, state.elapsedTime, glow, state.mouse?.hoveredTarget);
     this.drawPlatforms(state.platforms);
     this.drawPlanisphereNodes(state.nodes, state.elapsedTime, glow, state.mouse?.hoveredTarget);
     this.drawEffects(state.effects);
     this.drawPlayer(state.player, glow);
     this.drawInteractionPrompt(state.nearbyTarget, state.elapsedTime);
+  }
+
+  drawConstellations(nodes, portal, time, glowEnabled = true) {
+    if (!nodes) return;
+    const ctx = this.ctx;
+    const allComplete = nodes.every((n) => n.activated);
+
+    for (const n of nodes) {
+      const pattern = CONFIG.CONSTELLATIONS[n.id];
+      if (!pattern) continue;
+      const active = n.activated;
+
+      // Connect matching stars with animated glowing lines
+      ctx.save();
+      ctx.beginPath();
+      for (const [i, j] of pattern.edges) {
+        const a = pattern.stars[i];
+        const b = pattern.stars[j];
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      if (glowEnabled && active) {
+        ctx.shadowColor = "#fde047";
+        ctx.shadowBlur = 12;
+      }
+      ctx.strokeStyle = active
+        ? "rgba(253, 224, 71, 0.85)"
+        : "rgba(125, 211, 252, 0.24)";
+      ctx.lineWidth = active ? 2.4 : 1.2;
+      if (active) {
+        ctx.setLineDash([8, 6]);
+        ctx.lineDashOffset = -time * 24;
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Draw constellation stars
+      for (let idx = 0; idx < pattern.stars.length; idx += 1) {
+        const s = pattern.stars[idx];
+        const pulse = 0.5 + 0.5 * Math.sin(time * 3 + n.id + idx);
+        const r = active ? 4.2 + pulse * 1.4 : 2.6 + pulse * 0.6;
+
+        if (glowEnabled && active) {
+          const g = ctx.createRadialGradient(s.x, s.y, 1, s.x, s.y, 15);
+          g.addColorStop(0, "rgba(254, 240, 138, 0.9)");
+          g.addColorStop(1, "rgba(253, 224, 71, 0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 15, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = active ? "#fef08a" : "rgba(186, 230, 253, 0.72)";
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // When the full celestial arrangement is complete, beam both constellations into the Sky Portal
+    if (allComplete && portal) {
+      ctx.save();
+      if (glowEnabled) {
+        ctx.shadowColor = "#bae6fd";
+        ctx.shadowBlur = 14;
+      }
+      ctx.strokeStyle = "rgba(254, 240, 138, 0.85)";
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([10, 6]);
+      ctx.lineDashOffset = -time * 36;
+      for (const n of nodes) {
+        const pattern = CONFIG.CONSTELLATIONS[n.id];
+        if (!pattern) continue;
+        const anchor = pattern.stars[1];
+        ctx.beginPath();
+        ctx.moveTo(anchor.x, anchor.y);
+        ctx.lineTo(portal.x, portal.y);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
   }
 
   drawEffects(effects) {
