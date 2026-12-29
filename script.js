@@ -779,7 +779,31 @@ class Renderer {
       ctx.beginPath();
       ctx.arc(0, -(r + 11), 3.2, 0, Math.PI * 2);
       ctx.fill();
+
+      // Four distinct celestial symbols arranged around the rotating wheel
+      const ringSymbols = ["star", "moon", "constellation", "comet"];
+      for (let i = 0; i < ringSymbols.length; i += 1) {
+        const ang = (i * Math.PI) / 2 - Math.PI / 2;
+        const sx = Math.cos(ang) * (r - 1);
+        const sy = Math.sin(ang) * (r - 1);
+        const isGoal = i === 0;
+        const symColor = isGoal
+          ? (active ? "#fef08a" : "#7dd3fc")
+          : "rgba(226, 232, 240, 0.85)";
+        this.drawCelestialSymbol(ctx, ringSymbols[i], sx, sy, 6.2, symColor, glowEnabled && isGoal);
+      }
       ctx.restore();
+
+      // Subtle identifier badge below the wheel
+      ctx.fillStyle = "rgba(8, 22, 46, 0.78)";
+      ctx.beginPath();
+      ctx.roundRect(-28, r + 16, 56, 16, 6);
+      ctx.fill();
+      ctx.fillStyle = active ? "#fef08a" : "#bae6fd";
+      ctx.font = "700 9.5px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(active ? `${n.label} LOCKED` : `NODE ${n.label}`, 0, r + 24.5);
 
       // Fixed top target notch so the player can clearly see alignment
       ctx.fillStyle = active ? "#fde047" : "rgba(255, 255, 255, 0.7)";
@@ -866,6 +890,67 @@ class Renderer {
     }
 
     ctx.stroke();
+  }
+
+  drawCelestialSymbol(ctx, type, x, y, size, color, glow = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+
+    if (glow) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+    }
+
+    if (type === "star") {
+      ctx.beginPath();
+      for (let i = 0; i < 8; i += 1) {
+        const rad = i % 2 === 0 ? size : size * 0.35;
+        const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
+    } else if (type === "moon") {
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#0b223d";
+      ctx.beginPath();
+      ctx.arc(size * 0.35, -size * 0.15, size * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === "constellation") {
+      const pts = [
+        { px: -size * 0.7, py: size * 0.45 },
+        { px: 0, py: -size * 0.65 },
+        { px: size * 0.7, py: size * 0.35 },
+      ];
+      ctx.beginPath();
+      ctx.moveTo(pts[0].px, pts[0].py);
+      ctx.lineTo(pts[1].px, pts[1].py);
+      ctx.lineTo(pts[2].px, pts[2].py);
+      ctx.stroke();
+      for (const p of pts) {
+        ctx.beginPath();
+        ctx.arc(p.px, p.py, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Comet / nova diamond with tail
+      ctx.beginPath();
+      ctx.moveTo(0, -size * 0.75);
+      ctx.lineTo(size * 0.5, 0);
+      ctx.lineTo(0, size * 0.75);
+      ctx.lineTo(-size * 0.5, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
   }
 
   drawPlayer(player, glowEnabled = true) {
