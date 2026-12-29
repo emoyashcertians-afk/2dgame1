@@ -301,6 +301,16 @@ body {
   margin-top: 0.35rem;
 }
 
+.state-summary {
+  font-size: 0.94rem;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.level-card.is-complete {
+  border-color: rgba(94, 234, 212, 0.55);
+}
+
 .game-footer {
   text-align: center;
   font-size: 0.85rem;

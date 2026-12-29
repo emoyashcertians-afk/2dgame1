@@ -61,9 +61,9 @@ const CONFIG = {
     radius: 44,
   },
   LEVELS: [
-    { id: 1, name: "Dawn Lagoon", difficulty: "Easy", desc: "Calm tides and gentle currents." },
-    { id: 2, name: "Starlit Reef", difficulty: "Normal", desc: "Bright shoals beneath twin moons." },
-    { id: 3, name: "Tempest Reach", difficulty: "Hard", desc: "Deep swells and shifting winds." },
+    { id: 1, name: "Dawn Lagoon", difficulty: "Easy", desc: "Calm tides and gentle currents.", timeLimit: 60 },
+    { id: 2, name: "Starlit Reef", difficulty: "Normal", desc: "Bright shoals beneath twin moons.", timeLimit: 50 },
+    { id: 3, name: "Tempest Reach", difficulty: "Hard", desc: "Deep swells and shifting winds.", timeLimit: 42 },
   ],
   DEFAULT_SETTINGS: {
     soundEffects: true,
@@ -79,19 +79,31 @@ const GamePhase = Object.freeze({
   MENU: "MENU",
   PLAYING: "PLAYING",
   PAUSED: "PAUSED",
-  GAME_OVER: "GAME_OVER",
+  VICTORY: "VICTORY",
+  FAILURE: "FAILURE",
 });
 
+function createInitialProgress() {
+  return {
+    unlockedLevels: new Set([1, 2]), // Both playable levels accessible right away
+    completedLevels: new Set(),
+    bestScores: {},
+  };
+}
+
 function createInitialState() {
+  const defaultLevel = CONFIG.LEVELS[0];
   return {
     phase: GamePhase.MENU,
     menuScreen: "main",
-    selectedLevel: 1,
+    selectedLevel: defaultLevel.id,
     score: 0,
     elapsedTime: 0,
+    timeRemaining: defaultLevel.timeLimit,
     fps: 0,
     frameCount: 0,
     settings: { ...CONFIG.DEFAULT_SETTINGS },
+    progress: createInitialProgress(),
     player: {
       x: (CONFIG.CANVAS.WIDTH - CONFIG.PLAYER.WIDTH) / 2,
       y: 448 - CONFIG.PLAYER.HEIGHT,
@@ -100,7 +112,7 @@ function createInitialState() {
       speed: CONFIG.PLAYER.SPEED,
       vx: 0,
       vy: 0,
-      facing: 1, // 1 = right, -1 = left
+      facing: 1,
       animTime: 0,
       isMoving: false,
       trail: [],
@@ -116,10 +128,14 @@ function createInitialState() {
 function resetState(state) {
   const prevLevel = state.selectedLevel ?? 1;
   const prevSettings = state.settings ? { ...state.settings } : { ...CONFIG.DEFAULT_SETTINGS };
+  const prevProgress = state.progress ?? createInitialProgress();
+  const levelConfig = CONFIG.LEVELS.find((l) => l.id === prevLevel) ?? CONFIG.LEVELS[0];
   const fresh = createInitialState();
   Object.assign(state, fresh);
   state.selectedLevel = prevLevel;
   state.settings = prevSettings;
+  state.progress = prevProgress; // Preserve progress across all transitions
+  state.timeRemaining = levelConfig.timeLimit;
   state.phase = GamePhase.PLAYING;
   return state;
 }
@@ -532,12 +548,6 @@ class Renderer {
     this.drawPlatforms(state.platforms);
     this.drawPlanisphereNodes(state.nodes, state.elapsedTime, glow);
     this.drawPlayer(state.player, glow);
-
-    if (state.phase === GamePhase.PAUSED) {
-      this.drawOverlay("PAUSED", "Press P or Esc to resume");
-    } else if (state.phase === GamePhase.GAME_OVER) {
-      this.drawOverlay("GAME OVER", `Final Score: ${state.score} — Press Enter to restart`);
-    }
   }
 
   drawSkyPortal(portal, time, glowEnabled = true) {
@@ -839,9 +849,13 @@ class Game {
 
   _initMenuUi() {
     this.menuOverlay = document.getElementById("menu-overlay");
+    this.stateOverlay = document.getElementById("state-overlay");
     if (!this.menuOverlay) return;
 
     this.menuPanels = Array.from(this.menuOverlay.querySelectorAll("[data-screen]"));
+    this.statePanels = this.stateOverlay
+      ? Array.from(this.stateOverlay.querySelectorAll("[data-state-panel]"))
+      : [];
 
     this.menuOverlay.querySelectorAll("[data-nav]").forEach((btn) => {
       btn.addEventListener("click", () => this.showMenuScreen(btn.dataset.nav));
@@ -851,10 +865,38 @@ class Game {
       btn.addEventListener("click", () => this.startPlay());
     });
 
+    if (this.stateOverlay) {
+      this.stateOverlay.querySelectorAll("[data-state-action]").forEach((btn) => {
+        btn.addEventListener("click", () => this.handleStateAction(btn.dataset.stateAction));
+      });
+    }
+
     this._renderLevelCards();
     this._bindSettings();
     this.showMenuScreen(this.state.menuScreen);
-    this._syncMenuVisibility();
+    this._syncOverlays();
+  }
+
+  handleStateAction(action) {
+    if (action === "resume") {
+      this.transitionTo(GamePhase.PLAYING);
+    } else if (action === "restart") {
+      this.startPlay();
+    } else if (action === "next") {
+      const nextId = Math.min(CONFIG.LEVELS.length, this.state.selectedLevel + 1);
+      this.state.selectedLevel = nextId;
+      this.startPlay();
+    } else if (action === "menu") {
+      this.transitionTo(GamePhase.MENU);
+      this._renderLevelCards();
+      this.showMenuScreen("main");
+    }
+  }
+
+  transitionTo(phase) {
+    this.state.phase = phase;
+    this._syncOverlays();
+    this.updateHud();
   }
 
   _renderLevelCards() {
@@ -865,12 +907,15 @@ class Game {
     for (const lvl of CONFIG.LEVELS) {
       const card = document.createElement("button");
       card.type = "button";
+      const completed = this.state.progress.completedLevels.has(lvl.id);
+      const best = this.state.progress.bestScores[lvl.id];
       card.className = "level-card";
       card.classList.toggle("is-selected", lvl.id === this.state.selectedLevel);
+      card.classList.toggle("is-complete", completed);
       card.innerHTML = `
-        <span class="level-diff">Level ${lvl.id} &middot; ${lvl.difficulty}</span>
+        <span class="level-diff">Level ${lvl.id} &middot; ${lvl.difficulty}${completed ? " &middot; Cleared" : ""}</span>
         <span class="level-name">${lvl.name}</span>
-        <span class="level-desc">${lvl.desc}</span>
+        <span class="level-desc">${best ? `Best: ${best}` : lvl.desc}</span>
       `;
       card.addEventListener("click", () => {
         this.state.selectedLevel = lvl.id;
@@ -918,14 +963,27 @@ class Game {
     }
   }
 
-  _syncMenuVisibility() {
-    if (!this.menuOverlay) return;
-    this.menuOverlay.classList.toggle("is-visible", this.state.phase === GamePhase.MENU);
+  _syncOverlays() {
+    if (this.menuOverlay) {
+      this.menuOverlay.classList.toggle("is-visible", this.state.phase === GamePhase.MENU);
+    }
+    if (this.stateOverlay) {
+      const showState =
+        this.state.phase === GamePhase.PAUSED ||
+        this.state.phase === GamePhase.VICTORY ||
+        this.state.phase === GamePhase.FAILURE;
+      this.stateOverlay.classList.toggle("is-visible", showState);
+      for (const panel of this.statePanels) {
+        const active = panel.dataset.statePanel === this.state.phase;
+        panel.classList.toggle("is-active", active);
+        panel.setAttribute("aria-hidden", String(!active));
+      }
+    }
   }
 
   startPlay() {
     resetState(this.state);
-    this._syncMenuVisibility();
+    this._syncOverlays();
     this.updateHud();
   }
 
@@ -945,7 +1003,7 @@ class Game {
     if (code === "Enter") {
       if (this.state.phase === GamePhase.MENU && this.state.menuScreen === "main") {
         this.startPlay();
-      } else if (this.state.phase === GamePhase.GAME_OVER) {
+      } else if (this.state.phase === GamePhase.VICTORY || this.state.phase === GamePhase.FAILURE) {
         this.startPlay();
       }
       return;
@@ -958,11 +1016,9 @@ class Game {
 
     if (code === "KeyP" || code === "Escape") {
       if (this.state.phase === GamePhase.PLAYING) {
-        this.state.phase = GamePhase.PAUSED;
-        this.updateHud();
+        this.transitionTo(GamePhase.PAUSED);
       } else if (this.state.phase === GamePhase.PAUSED) {
-        this.state.phase = GamePhase.PLAYING;
-        this.updateHud();
+        this.transitionTo(GamePhase.PLAYING);
       }
     }
   }
@@ -999,7 +1055,57 @@ class Game {
     }
 
     this.state.elapsedTime += dt;
+    this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
     this.updatePlayer(dt);
+    this.checkObjectives();
+    this.updateHud();
+
+    if (this.state.timeRemaining <= 0) {
+      this.transitionTo(GamePhase.FAILURE);
+    }
+  }
+
+  checkObjectives() {
+    const p = this.state.player;
+    const pcx = p.x + p.width / 2;
+    const pcy = p.y + p.height / 2;
+
+    // Activate planisphere nodes on contact
+    let activatedCount = 0;
+    for (const node of this.state.nodes) {
+      if (!node.activated && Math.hypot(pcx - node.x, pcy - node.y) < node.radius + 24) {
+        node.activated = true;
+        this.state.score += 100;
+      }
+      if (node.activated) activatedCount += 1;
+    }
+
+    // Open sky portal once all nodes are activated
+    this.state.portal.open = activatedCount === this.state.nodes.length;
+
+    // Check victory when reaching the open portal
+    if (this.state.portal.open) {
+      const dist = Math.hypot(pcx - this.state.portal.x, pcy - this.state.portal.y);
+      if (dist < this.state.portal.radius + 14) {
+        const lvl = this.state.selectedLevel;
+        this.state.score += Math.round(this.state.timeRemaining * 10);
+        this.state.progress.completedLevels.add(lvl);
+        this.state.progress.unlockedLevels.add(Math.min(CONFIG.LEVELS.length, lvl + 1));
+        const prevBest = this.state.progress.bestScores[lvl] ?? 0;
+        if (this.state.score > prevBest) {
+          this.state.progress.bestScores[lvl] = this.state.score;
+        }
+        const summary = document.getElementById("victory-summary");
+        if (summary) {
+          summary.textContent = `Level ${lvl} cleared! Score: ${this.state.score} · Best: ${this.state.progress.bestScores[lvl]}`;
+        }
+        const nextBtn = document.getElementById("btn-next-level");
+        if (nextBtn) {
+          nextBtn.style.display = lvl < CONFIG.LEVELS.length ? "" : "none";
+        }
+        this.transitionTo(GamePhase.VICTORY);
+      }
+    }
   }
 
   updatePlayer(dt) {
@@ -1054,7 +1160,7 @@ class Game {
     }
 
     // Keep player within playable cove boundaries
-    const minY = CONFIG.CANVAS.HEIGHT * 0.48;
+    const minY = 64;
     const maxX = CONFIG.CANVAS.WIDTH - player.width;
     const maxY = CONFIG.CANVAS.HEIGHT - player.height;
     player.x = Math.max(0, Math.min(maxX, player.x));
@@ -1079,6 +1185,11 @@ class Game {
 
   updateHud() {
     if (this.hud.level) this.hud.level.textContent = String(this.state.selectedLevel);
+    if (this.hud.nodes) {
+      const done = this.state.nodes.filter((n) => n.activated).length;
+      this.hud.nodes.textContent = `${done}/${this.state.nodes.length}`;
+    }
+    if (this.hud.time) this.hud.time.textContent = String(Math.ceil(this.state.timeRemaining));
     if (this.hud.score) this.hud.score.textContent = String(this.state.score);
     if (this.hud.state) this.hud.state.textContent = this.state.phase;
     if (this.hud.fps) this.hud.fps.textContent = String(this.state.fps);
@@ -1099,6 +1210,8 @@ function bootstrap() {
 
   const hud = {
     level: document.getElementById("hud-level"),
+    nodes: document.getElementById("hud-nodes"),
+    time: document.getElementById("hud-time"),
     score: document.getElementById("hud-score"),
     state: document.getElementById("hud-state"),
     fps: document.getElementById("hud-fps"),
