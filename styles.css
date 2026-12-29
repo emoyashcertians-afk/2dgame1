@@ -312,9 +312,38 @@ body {
 }
 
 .game-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem 1.25rem;
   text-align: center;
   font-size: 0.85rem;
   color: #94a3b8;
+}
+
+.room-switch-btn {
+  appearance: none;
+  padding: 0.38rem 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border-radius: 8px;
+  cursor: pointer;
+  color: #fef3c7;
+  background: rgba(120, 53, 15, 0.85);
+  border: 1px solid #fbbf24;
+  transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+.room-switch-btn.is-zero {
+  color: #ecfeff;
+  background: rgba(14, 116, 144, 0.88);
+  border-color: #67e8f9;
+}
+
+.room-switch-btn:hover {
+  transform: translateY(-1px);
 }
 
 kbd {

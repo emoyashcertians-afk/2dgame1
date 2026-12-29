@@ -1557,8 +1557,42 @@ class Game {
 
     this._renderLevelCards();
     this._bindSettings();
+    this._bindRoomSwitchButton();
     this.showMenuScreen(this.state.menuScreen);
     this._syncOverlays();
+  }
+
+  _bindRoomSwitchButton() {
+    this.roomSwitchBtn = document.getElementById("btn-room-switch");
+    if (!this.roomSwitchBtn) return;
+    this.roomSwitchBtn.addEventListener("click", () => {
+      if (this.state.phase !== GamePhase.PLAYING) return;
+      const next = this.state.frictionMode === "zero" ? "high" : "zero";
+      this.setFrictionMode(next);
+    });
+  }
+
+  setFrictionMode(mode) {
+    this.state.frictionMode = mode;
+    const msg =
+      mode === "zero"
+        ? "Zero-Friction Room: Sliding!"
+        : mode === "high"
+          ? "High-Friction Room: Heavy Grip"
+          : "Normal Grip";
+    this.showFeedback(msg, "success", 1.2);
+    this._syncRoomSwitchButton();
+  }
+
+  _syncRoomSwitchButton() {
+    if (!this.roomSwitchBtn) return;
+    const playing = this.state.phase === GamePhase.PLAYING;
+    this.roomSwitchBtn.hidden = !playing;
+    const isZero = this.state.frictionMode === "zero";
+    this.roomSwitchBtn.classList.toggle("is-zero", isZero);
+    this.roomSwitchBtn.textContent = isZero
+      ? "Switch to High Friction [F]"
+      : "Switch to Zero Friction [F]";
   }
 
   handleStateAction(action) {
@@ -1580,6 +1614,7 @@ class Game {
   transitionTo(phase) {
     this.state.phase = phase;
     this._syncOverlays();
+    this._syncRoomSwitchButton();
     this.updateHud();
   }
 
@@ -1674,6 +1709,7 @@ class Game {
   startPlay() {
     resetState(this.state);
     this._syncOverlays();
+    this._syncRoomSwitchButton();
     this.updateHud();
   }
 
@@ -1719,16 +1755,18 @@ class Game {
     }
 
     if (code === "KeyF" && this.state.phase === GamePhase.PLAYING) {
-      const order = ["normal", "high", "zero"];
-      const next = order[(order.indexOf(this.state.frictionMode) + 1) % order.length];
-      this.state.frictionMode = next;
-      const msg =
-        next === "zero"
-          ? "Zero-Friction Mode: Sliding!"
-          : next === "high"
-            ? "High-Friction Mode"
-            : "Normal Grip";
-      this.showFeedback(msg, "success", 1.2);
+      const next = this.state.frictionMode === "zero" ? "high" : "zero";
+      this.setFrictionMode(next);
+      return;
+    }
+
+    if (code === "Digit1" && this.state.phase === GamePhase.PLAYING) {
+      this.setFrictionMode("high");
+      return;
+    }
+
+    if (code === "Digit2" && this.state.phase === GamePhase.PLAYING) {
+      this.setFrictionMode("zero");
       return;
     }
 
