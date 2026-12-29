@@ -112,8 +112,9 @@ const CONFIG = {
   },
   // Receding moon-tide eddy hazards (inactive on beginner-friendly Level 1)
   MOON_TIDE_EDDIES: [
-    { x: 355, y: 405, radius: 34 },
-    { x: 605, y: 405, radius: 34 },
+    { x: 335, y: 392, baseRadius: 24, maxRadius: 48, phase: 0 },
+    { x: 625, y: 392, baseRadius: 24, maxRadius: 48, phase: 2.1 },
+    { x: 480, y: 368, baseRadius: 22, maxRadius: 42, phase: 4.2 },
   ],
   LEVELS: [
     { id: 1, name: "Sheltered Cove", difficulty: "Beginner", desc: "A safe, single-screen cove. Align two planisphere nodes; no timer or tide hazards.", timeLimit: null },
@@ -186,7 +187,14 @@ function createInitialState() {
       };
     }),
     portal: { ...CONFIG.SKY_PORTAL, open: false, openProgress: 0, particles: [] },
-    eddies: CONFIG.MOON_TIDE_EDDIES.map((e) => ({ ...e, active: defaultLevel.id > 1 })),
+    eddies: CONFIG.MOON_TIDE_EDDIES.map((e) => ({
+      ...e,
+      radius: e.baseRadius,
+      active: defaultLevel.id > 1,
+      surging: false,
+      warning: false,
+    })),
+    eddyCooldown: 0,
     entities: [],
     effects: [],
     feedback: null, // { text, kind: "success" | "error", timer }
@@ -207,7 +215,14 @@ function resetState(state) {
   state.progress = prevProgress; // Preserve progress across all transitions
   state.timeRemaining = levelConfig.timeLimit;
   state.frictionMode = prevLevel === 1 ? "normal" : prevLevel === 2 ? "high" : "zero";
-  state.eddies = CONFIG.MOON_TIDE_EDDIES.map((e) => ({ ...e, active: prevLevel > 1 }));
+  state.eddies = CONFIG.MOON_TIDE_EDDIES.map((e) => ({
+    ...e,
+    radius: e.baseRadius,
+    active: prevLevel > 1,
+    surging: false,
+    warning: false,
+  }));
+  state.eddyCooldown = 0;
 
   if (prevLevel >= 2) {
     state.platforms = CONFIG.LEVEL2_PLATFORMS.map((p) => ({ ...p }));
@@ -737,14 +752,7 @@ class Renderer {
     for (const e of eddies) {
       ctx.save();
       ctx.translate(e.x, e.y);
-      if (e.active) {
-        // Active swirling moon-tide hazard (Level 2+)
-        ctx.strokeStyle = "rgba(244, 63, 94, 0.6)";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, e.radius, e.radius * 0.42, 0, time * 2, time * 2 + Math.PI * 1.5);
-        ctx.stroke();
-      } else {
+      if (!e.active) {
         // Dormant / inactive calm tide-pool ring (Level 1)
         ctx.strokeStyle = "rgba(125, 211, 252, 0.16)";
         ctx.lineWidth = 1.2;
@@ -753,6 +761,39 @@ class Renderer {
         ctx.ellipse(0, 0, e.radius, e.radius * 0.42, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
+      } else if (e.surging) {
+        // Active surging moon-tide hazard blocking the pathway
+        const g = ctx.createRadialGradient(0, 0, 4, 0, 0, e.radius);
+        g.addColorStop(0, "rgba(244, 63, 94, 0.55)");
+        g.addColorStop(0.7, "rgba(190, 18, 60, 0.28)");
+        g.addColorStop(1, "rgba(136, 19, 55, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, e.radius, e.radius * 0.48, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "rgba(251, 113, 133, 0.9)";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, e.radius, e.radius * 0.46, 0, time * 3.4, time * 3.4 + Math.PI * 1.65);
+        ctx.stroke();
+      } else if (e.warning) {
+        // Warning indicator ring before surge
+        const pulse = 0.5 + 0.5 * Math.sin(time * 10);
+        ctx.strokeStyle = `rgba(251, 191, 36, ${0.45 + pulse * 0.5})`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, e.radius, e.radius * 0.44, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        // Receded calm eddy between surges
+        ctx.strokeStyle = "rgba(244, 63, 94, 0.28)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, e.radius, e.radius * 0.4, 0, time * 1.2, time * 1.2 + Math.PI * 1.2);
+        ctx.stroke();
       }
       ctx.restore();
     }
@@ -1815,12 +1856,48 @@ class Game {
       this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
     }
     this.updatePlayer(dt);
+    this.updateEddies(dt);
     this.updateEffects(dt);
     this.checkObjectives();
     this.updateHud();
 
     if (this.state.timeRemaining !== null && this.state.timeRemaining <= 0) {
       this.transitionTo(GamePhase.FAILURE);
+    }
+  }
+
+  updateEddies(dt) {
+    if (this.state.eddyCooldown > 0) {
+      this.state.eddyCooldown = Math.max(0, this.state.eddyCooldown - dt);
+    }
+    const p = this.state.player;
+    const pcx = p.x + p.width / 2;
+    const pcy = p.y + p.height - 6;
+
+    for (const e of this.state.eddies) {
+      if (!e.active) continue;
+      // 0..1 wave cycle: receded -> warning -> surging -> receding
+      const wave = 0.5 + 0.5 * Math.sin(this.state.elapsedTime * 0.9 + e.phase);
+      e.warning = wave > 0.48 && wave <= 0.68;
+      e.surging = wave > 0.68;
+      e.radius = e.baseRadius + (e.maxRadius - e.baseRadius) * wave;
+
+      if (e.surging && this.state.eddyCooldown <= 0) {
+        const dx = (pcx - e.x) / e.radius;
+        const dy = (pcy - e.y) / (e.radius * 0.48);
+        if (dx * dx + dy * dy < 1) {
+          // Gently push explorer away & apply minor time penalty
+          const len = Math.hypot(pcx - e.x, pcy - e.y) || 1;
+          p.vx = ((pcx - e.x) / len) * 260;
+          p.vy = ((pcy - e.y) / len) * 220;
+          if (this.state.timeRemaining !== null) {
+            this.state.timeRemaining = Math.max(0, this.state.timeRemaining - 3);
+          }
+          this.state.eddyCooldown = 1.2;
+          this.spawnRipple(e.x, e.y, "244, 63, 94");
+          this.showFeedback("Moon-Tide Eddy! -3s", "error", 1.3);
+        }
+      }
     }
   }
 
