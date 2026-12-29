@@ -144,14 +144,15 @@ class InputManager {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Menu Backdrop (Glowing Stars + Animated Ocean)
+// 4. Cove Environment (Layered Mystical Sheltered Cove Tide Pool)
 // ---------------------------------------------------------------------------
-class MenuBackdrop {
-  constructor(width, height, starCount = 95) {
+class CoveEnvironment {
+  constructor(width, height, starCount = 95, moteCount = 34) {
     this.width = width;
     this.height = height;
     this.time = 0;
     this.stars = this._createStars(starCount);
+    this.motes = this._createMotes(moteCount);
   }
 
   _createStars(count) {
@@ -160,7 +161,7 @@ class MenuBackdrop {
       const bright = Math.random() > 0.78;
       stars.push({
         x: Math.random() * this.width,
-        y: Math.random() * (this.height * 0.62),
+        y: Math.random() * (this.height * 0.56),
         radius: bright ? 1.8 + Math.random() * 1.4 : 0.7 + Math.random() * 1.1,
         baseAlpha: bright ? 0.65 + Math.random() * 0.35 : 0.25 + Math.random() * 0.45,
         speed: 0.8 + Math.random() * 2.1,
@@ -173,44 +174,75 @@ class MenuBackdrop {
     return stars;
   }
 
+  _createMotes(count) {
+    const motes = [];
+    for (let i = 0; i < count; i += 1) {
+      motes.push({
+        x: Math.random() * this.width,
+        y: this.height * (0.58 + Math.random() * 0.4),
+        radius: 1.2 + Math.random() * 2.4,
+        speedX: (Math.random() - 0.5) * 14,
+        speedY: -4 - Math.random() * 10,
+        phase: Math.random() * Math.PI * 2,
+        hue: Math.random() > 0.5 ? 175 : 192,
+      });
+    }
+    return motes;
+  }
+
   update(dt) {
     this.time += dt;
+    for (const m of this.motes) {
+      m.x += m.speedX * dt + Math.sin(this.time * 0.8 + m.phase) * 6 * dt;
+      m.y += m.speedY * dt;
+      if (m.y < this.height * 0.55) {
+        m.y = this.height + 10;
+        m.x = Math.random() * this.width;
+      }
+      if (m.x < -10) m.x = this.width + 10;
+      if (m.x > this.width + 10) m.x = -10;
+    }
   }
 
   draw(ctx, glowEnabled = true) {
     this._drawSky(ctx);
-    this._drawMoonGlow(ctx, glowEnabled);
+    this._drawMoonlight(ctx, glowEnabled);
     this._drawStars(ctx, glowEnabled);
-    this._drawOcean(ctx);
+    this._drawDistantIslands(ctx);
+    this._drawHorizonMist(ctx);
+    this._drawOceanWaves(ctx, glowEnabled);
+    this._drawGlowingWater(ctx, glowEnabled);
+    this._drawCoveRocks(ctx);
+    this._drawBioluminescentMotes(ctx, glowEnabled);
   }
 
   _drawSky(ctx) {
-    const sky = ctx.createLinearGradient(0, 0, 0, this.height * 0.68);
-    sky.addColorStop(0, "#040814");
-    sky.addColorStop(0.55, "#0a1630");
-    sky.addColorStop(1, "#123052");
+    const sky = ctx.createLinearGradient(0, 0, 0, this.height * 0.62);
+    sky.addColorStop(0, "#030712");
+    sky.addColorStop(0.5, "#081730");
+    sky.addColorStop(1, "#123456");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, this.width, this.height);
   }
 
-  _drawMoonGlow(ctx, glowEnabled) {
+  _drawMoonlight(ctx, glowEnabled) {
     const mx = this.width * 0.5;
-    const my = this.height * 0.54;
+    const my = this.height * 0.34;
 
     if (glowEnabled) {
-      const halo = ctx.createRadialGradient(mx, my, 12, mx, my, 240);
-      halo.addColorStop(0, "rgba(186, 230, 253, 0.38)");
-      halo.addColorStop(0.35, "rgba(56, 189, 248, 0.14)");
-      halo.addColorStop(1, "rgba(10, 22, 48, 0)");
-      ctx.fillStyle = halo;
+      const outerHalo = ctx.createRadialGradient(mx, my, 18, mx, my, 270);
+      outerHalo.addColorStop(0, "rgba(186, 230, 253, 0.35)");
+      outerHalo.addColorStop(0.32, "rgba(56, 189, 248, 0.14)");
+      outerHalo.addColorStop(1, "rgba(8, 23, 48, 0)");
+      ctx.fillStyle = outerHalo;
       ctx.beginPath();
-      ctx.arc(mx, my, 240, 0, Math.PI * 2);
+      ctx.arc(mx, my, 270, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.fillStyle = "rgba(224, 242, 254, 0.9)";
+    ctx.fillStyle = "rgba(240, 249, 255, 0.96)";
     ctx.beginPath();
-    ctx.arc(mx, my, 28, 0, Math.PI * 2);
+    ctx.arc(mx, my, 30, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -239,30 +271,72 @@ class MenuBackdrop {
     }
   }
 
-  _drawOcean(ctx) {
-    const horizonY = this.height * 0.58;
+  _drawDistantIslands(ctx) {
+    const horizonY = this.height * 0.54;
+
+    // Far pale island silhouettes
+    ctx.fillStyle = "#0d2642";
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY + 8);
+    ctx.lineTo(130, horizonY - 26);
+    ctx.quadraticCurveTo(210, horizonY - 46, 300, horizonY - 8);
+    ctx.lineTo(390, horizonY + 8);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(590, horizonY + 8);
+    ctx.quadraticCurveTo(680, horizonY - 52, 770, horizonY - 18);
+    ctx.quadraticCurveTo(855, horizonY - 38, this.width, horizonY - 6);
+    ctx.lineTo(this.width, horizonY + 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Closer misty isle near left-center
+    ctx.fillStyle = "#091c33";
+    ctx.beginPath();
+    ctx.moveTo(190, horizonY + 14);
+    ctx.quadraticCurveTo(285, horizonY - 28, 375, horizonY + 14);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  _drawHorizonMist(ctx) {
+    const horizonY = this.height * 0.54;
+    const drift = Math.sin(this.time * 0.3) * 18;
+    const mist = ctx.createLinearGradient(0, horizonY - 26, 0, horizonY + 26);
+    mist.addColorStop(0, "rgba(125, 211, 252, 0)");
+    mist.addColorStop(0.5, "rgba(125, 211, 252, 0.14)");
+    mist.addColorStop(1, "rgba(14, 116, 144, 0)");
+    ctx.fillStyle = mist;
+    ctx.fillRect(drift - 24, horizonY - 26, this.width + 48, 52);
+  }
+
+  _drawOceanWaves(ctx, glowEnabled) {
+    const horizonY = this.height * 0.54;
 
     const sea = ctx.createLinearGradient(0, horizonY, 0, this.height);
-    sea.addColorStop(0, "#0d3b66");
-    sea.addColorStop(0.45, "#08294a");
-    sea.addColorStop(1, "#041224");
+    sea.addColorStop(0, "#0b3d63");
+    sea.addColorStop(0.45, "#062b47");
+    sea.addColorStop(1, "#031526");
     ctx.fillStyle = sea;
     ctx.fillRect(0, horizonY, this.width, this.height - horizonY);
 
+    // Moonlight shimmer path on water
     const shimmerCenter = this.width * 0.5;
-    for (let i = 0; i < 12; i += 1) {
-      const y = horizonY + 10 + i * 16;
-      const w = 44 + i * 16 + Math.sin(this.time * 2.2 + i * 0.9) * 14;
-      const alpha = Math.max(0.03, 0.22 - i * 0.015);
+    for (let i = 0; i < 14; i += 1) {
+      const y = horizonY + 8 + i * 16;
+      const w = 40 + i * 15 + Math.sin(this.time * 2.1 + i * 0.85) * 16;
+      const alpha = Math.max(0.03, 0.24 - i * 0.015);
       ctx.fillStyle = `rgba(186, 230, 253, ${alpha})`;
       ctx.fillRect(shimmerCenter - w / 2, y, w, 2.5);
     }
 
     const layers = [
-      { y: horizonY + 18, amp: 8, freq: 0.011, speed: 1.0, color: "rgba(14, 116, 144, 0.35)" },
-      { y: horizonY + 56, amp: 12, freq: 0.009, speed: -1.35, color: "rgba(8, 76, 122, 0.52)" },
-      { y: horizonY + 102, amp: 16, freq: 0.0075, speed: 1.7, color: "rgba(6, 48, 86, 0.72)" },
-      { y: horizonY + 158, amp: 20, freq: 0.006, speed: -2.0, color: "rgba(4, 24, 48, 0.9)" },
+      { y: horizonY + 18, amp: 7, freq: 0.012, speed: 0.9, color: "rgba(14, 116, 144, 0.42)", foam: "rgba(165, 243, 252, 0.25)" },
+      { y: horizonY + 58, amp: 11, freq: 0.0095, speed: -1.25, color: "rgba(8, 82, 118, 0.55)", foam: "rgba(125, 211, 252, 0.22)" },
+      { y: horizonY + 108, amp: 14, freq: 0.0078, speed: 1.55, color: "rgba(6, 56, 88, 0.72)", foam: "rgba(103, 232, 249, 0.28)" },
+      { y: horizonY + 166, amp: 16, freq: 0.0062, speed: -1.85, color: "rgba(4, 30, 52, 0.9)", foam: "rgba(45, 212, 191, 0.24)" },
     ];
 
     for (const layer of layers) {
@@ -279,6 +353,90 @@ class MenuBackdrop {
       ctx.closePath();
       ctx.fillStyle = layer.color;
       ctx.fill();
+
+      if (glowEnabled) {
+        ctx.beginPath();
+        for (let x = 0; x <= this.width; x += 24) {
+          const waveY =
+            layer.y +
+            Math.sin(x * layer.freq + this.time * layer.speed) * layer.amp +
+            Math.cos(x * layer.freq * 1.8 - this.time * layer.speed * 0.6) * (layer.amp * 0.35);
+          if (x === 0) ctx.moveTo(x, waveY);
+          else ctx.lineTo(x, waveY);
+        }
+        ctx.strokeStyle = layer.foam;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    }
+  }
+
+  _drawGlowingWater(ctx, glowEnabled) {
+    if (!glowEnabled) return;
+
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 1.4);
+    const pool = ctx.createRadialGradient(
+      this.width * 0.5,
+      this.height * 0.84,
+      20,
+      this.width * 0.5,
+      this.height * 0.84,
+      360
+    );
+    pool.addColorStop(0, `rgba(45, 212, 191, ${0.18 + pulse * 0.1})`);
+    pool.addColorStop(0.5, `rgba(56, 189, 248, ${0.08 + pulse * 0.05})`);
+    pool.addColorStop(1, "rgba(3, 21, 38, 0)");
+    ctx.fillStyle = pool;
+    ctx.beginPath();
+    ctx.ellipse(this.width * 0.5, this.height * 0.84, 360, 110, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  _drawCoveRocks(ctx) {
+    // Left sheltering cliff / rocks
+    ctx.fillStyle = "#06101f";
+    ctx.beginPath();
+    ctx.moveTo(0, this.height);
+    ctx.lineTo(0, this.height * 0.32);
+    ctx.quadraticCurveTo(45, this.height * 0.44, 88, this.height * 0.64);
+    ctx.quadraticCurveTo(135, this.height * 0.72, 178, this.height * 0.86);
+    ctx.quadraticCurveTo(215, this.height * 0.92, 250, this.height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Right sheltering cliff / rocks
+    ctx.beginPath();
+    ctx.moveTo(this.width, this.height);
+    ctx.lineTo(this.width, this.height * 0.36);
+    ctx.quadraticCurveTo(this.width - 52, this.height * 0.48, this.width - 96, this.height * 0.66);
+    ctx.quadraticCurveTo(this.width - 148, this.height * 0.76, this.width - 196, this.height * 0.88);
+    ctx.quadraticCurveTo(this.width - 235, this.height * 0.94, this.width - 270, this.height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Foreground tide-pool stones
+    const stones = [
+      { x: 145, y: this.height - 26, rx: 46, ry: 22 },
+      { x: 230, y: this.height - 14, rx: 34, ry: 15 },
+      { x: this.width - 165, y: this.height - 22, rx: 52, ry: 20 },
+      { x: this.width - 260, y: this.height - 12, rx: 30, ry: 14 },
+    ];
+    ctx.fillStyle = "#08182b";
+    for (const st of stones) {
+      ctx.beginPath();
+      ctx.ellipse(st.x, st.y, st.rx, st.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  _drawBioluminescentMotes(ctx, glowEnabled) {
+    if (!glowEnabled) return;
+    for (const m of this.motes) {
+      const alpha = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(this.time * 2.4 + m.phase));
+      ctx.fillStyle = `hsla(${m.hue}, 95%, 72%, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 }
@@ -292,12 +450,12 @@ class Renderer {
     this.ctx = canvas.getContext("2d");
     this.width = CONFIG.CANVAS.WIDTH;
     this.height = CONFIG.CANVAS.HEIGHT;
-    this.backdrop = new MenuBackdrop(this.width, this.height);
+    this.environment = new CoveEnvironment(this.width, this.height);
     this.configureResolution();
   }
 
   update(dt) {
-    this.backdrop.update(dt);
+    this.environment.update(dt);
   }
 
   configureResolution() {
@@ -309,13 +467,12 @@ class Renderer {
 
   render(state) {
     this.clear();
+    this.environment.draw(this.ctx, state.settings?.glowEffects ?? true);
 
     if (state.phase === GamePhase.MENU) {
-      this.backdrop.draw(this.ctx, state.settings?.glowEffects ?? true);
       return;
     }
 
-    this.drawGrid();
     this.drawPlayer(state.player);
 
     if (state.phase === GamePhase.PAUSED) {
